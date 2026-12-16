@@ -8,6 +8,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="theme-color" content="#0f1923">
 <title>東亞藥局班表系統</title>
+<meta name="description" content="東亞藥局員工班表查詢">
+<meta property="og:type" content="website">
+<meta property="og:title" content="東亞藥局班表系統">
+<meta property="og:description" content="東亞藥局員工班表查詢">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="東亞藥局班表系統">
+<meta name="twitter:description" content="東亞藥局員工班表查詢">
+<meta name="robots" content="noindex,nofollow">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Noto+Serif+TC:wght@600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
 :root{
@@ -115,9 +123,9 @@ header{
 
 /* ── SYNC BAR ── */
 .sync-bar{position:fixed;top:60px;left:110px;right:0;z-index:199;display:flex;align-items:center;gap:7px;padding:5px 14px;font-size:13px;border-bottom:1px solid var(--border);font-weight:500;background:#fff;}
-.sync-bar.ok{background:rgba(0,168,135,0.08);border-color:rgba(0,168,135,0.2);color:var(--accent);}
-.sync-bar.offline{background:rgba(0,0,0,0.03);color:var(--text3);}
-.sync-bar.err{background:rgba(224,80,80,0.08);border-color:rgba(224,80,80,0.2);color:var(--warn);}
+.sync-bar.ok{background:#e8f6f2;border-color:rgba(0,168,135,0.2);color:var(--accent);}
+.sync-bar.offline{background:#f1f3f5;color:var(--text3);}
+.sync-bar.err{background:#fdeaea;border-color:rgba(224,80,80,0.2);color:var(--warn);}
 .sdot{width:5px;height:5px;border-radius:50%;background:currentColor;}
 .sync-bar.ok .sdot{animation:pulse 2s infinite;}
 @keyframes pulse{0%,100%{opacity:1;}50%{opacity:0.25;}}
@@ -168,7 +176,9 @@ header{
 .tab.sub:hover:not(.active){background:#eef0f4;}
 .tabs-divider{height:1px;background:var(--border);margin:8px 12px;}
 
-main{padding:104px 24px 32px 24px;max-width:1080px;margin:0;}
+main{padding:104px 24px 32px 24px;max-width:none;margin:0;}
+body.no-sync main{padding-top:76px;}
+@media (min-width:1100px){.td-stores{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;align-items:start;}.td-stores .td-store{margin-bottom:0;}}
 header{left:0 !important;}
 .sync-bar{left:0 !important;}
 
@@ -208,7 +218,8 @@ header{left:0 !important;}
 .wk-grid{display:none !important;}
 .pgrid4{grid-template-columns:repeat(2,max-content);}
 .pgrid4t{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;}
-@media (max-width:480px){.pgrid4{grid-template-columns:1fr;}}
+@media (max-width:480px){.pgrid4{grid-template-columns:1fr;}.pcol{display:grid !important;grid-template-columns:1fr;}.mchip{display:block !important;text-align:center;}}
+.mchip{min-width:5.2em;text-align:center;box-sizing:border-box;}
 .mchip{padding:4px 12px;font-size:17px;}
 @media (max-width:480px){.mchip{padding:3px 7px;font-size:15px;border-radius:8px !important;}}
 .chip{display:flex;align-items:center;gap:6px;background:#fff;border:1px solid var(--border);border-radius:16px;padding:7px 14px;font-size:15px;font-weight:500;box-shadow:var(--shadow-sm);transition:box-shadow 0.2s;}
@@ -1753,6 +1764,7 @@ function updateClearBtn() {
 function renderCur() {
   const m = document.getElementById('main');
   if (!m) return;
+  m.style.maxWidth = ({ leave: '960px', annual: '1200px', history: '1200px' })[S.curTab] || 'none';   // 表單類頁面限制寬度，其餘使用整個畫面寬度
   const isAdmin = S.role === 'admin';
   const _myRole = S.viaId ? {} : (window.STAFF_ROLES?.[S.staffId] || {});
   const canLeaveAdmin = isAdmin || !!_myRole.canLeaveAdmin;
@@ -1964,7 +1976,7 @@ function renderToday() {
       <div class="td-date" style="font-weight:800;color:var(--text);">${roc}年${m}月${d}日(${WD[now.getDay()]})</div>
       ${offList.length ? `<div class="td-off" style="color:var(--text2);">休假：${offList.join('、')}</div>` : ''}
     </div>
-    ${today ? storeCards : '<div style="color:var(--text3);font-size:13px;padding:16px 0;">暫無今日排班資料</div>'}
+    ${today ? '<div class="td-stores">' + storeCards + '</div>' : '<div style="color:var(--text3);font-size:13px;padding:16px 0;">暫無今日排班資料</div>'}
     `;
 }
 
@@ -2143,7 +2155,7 @@ function buildMonthCompact(store, dts) {
         const p = parseSlots(sc);
         return p && [p.s1, p.s2, p.s3][sli] === store;
       }) : [];
-      const names = people.length ? '<div style="' + (people.length === 4 ? 'display:grid;justify-content:center;' : 'display:flex;flex-wrap:wrap;justify-content:center;') + 'gap:4px;"' + (people.length === 4 ? ' class="pgrid4"' : '') + '>' + people.map(e => {
+      const names = people.length ? '<div style="' + (people.length === 4 ? 'display:grid;justify-content:center;' : 'display:flex;flex-wrap:wrap;justify-content:center;') + 'gap:4px;"' + (people.length === 4 ? ' class="pgrid4"' : ' class="pcol"') + '>' + people.map(e => {
         const me = isSelfEmp() && e.id === S.staffId;
         return '<span class="mchip" style="display:inline-block;border-radius:10px;line-height:1.4;white-space:nowrap;font-weight:600;'
           + (me ? 'background:' + _st.color + ';color:#fff;font-weight:700;border:1.5px solid ' + _st.color + ';' : 'background:#fff;color:#111;border:1.5px solid ' + _st.border + ';') + '">' + e.name + '</span>';
@@ -6005,7 +6017,10 @@ function shiftColor(s) {
 
 function setSyncStatus(status, text) {
   const bar = document.getElementById('sync-bar');
-  bar.style.display = (S.role === 'admin') ? '' : 'none';   // 連線狀態僅管理者可見
+  // 連線狀態只在「異常／示範」時顯示給管理者；連線中與已連線不顯示，避免遮住內容
+  const show = (S.role === 'admin') && status !== 'ok' && status !== 'online' && status !== 'syncing';
+  bar.style.display = show ? '' : 'none';
+  document.body.classList.toggle('no-sync', !show);
   bar.className = 'sync-bar ' + (status==='ok'?'ok':status==='err'?'err':'offline');
   document.getElementById('sync-txt').textContent = text;
 }
