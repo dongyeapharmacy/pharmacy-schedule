@@ -214,7 +214,7 @@ header{left:0 !important;}
 .td-none{font-size:16px;margin-top:0;}
 }
 .my-circ{width:24px;height:24px;font-size:14px;}.my-sn{font-size:17px;white-space:nowrap;}.sn-short{display:none;}
-@media (max-width:480px){.my-circ{width:20px;height:20px;font-size:12px;}.my-sn{font-size:14px;letter-spacing:-0.5px;}.my-cell{min-height:0 !important;padding:3px 0 4px !important;}.my-grid{row-gap:2px !important;column-gap:2px !important;margin-top:2px !important;}.my-spec{margin:0 2px 6px !important;font-size:16px !important;}.my-spec b{font-size:19px !important;}}
+@media (max-width:480px){.my-circ{width:16px;height:16px;font-size:10px;border-width:1.3px !important;}.my-sn{font-size:12px;letter-spacing:-0.5px;}.my-grid{column-gap:1px !important;}.cal-grid-my{gap:0;}.my-cell{min-height:0 !important;padding:3px 0 4px !important;}.my-grid{row-gap:2px !important;column-gap:2px !important;margin-top:2px !important;}.my-spec{margin:0 2px 6px !important;font-size:16px !important;}.my-spec b{font-size:19px !important;}}
 .wk-grid{display:none !important;}
 .pgrid4{grid-template-columns:repeat(2,max-content);}
 .pgrid4t{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;}
@@ -574,6 +574,14 @@ header{left:0 !important;}
 .month-selector{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;}
 .mselbtn{padding:7px 16px;border-radius:20px;border:1.5px solid var(--border);background:#f5fbf8;color:var(--text2);font-size:15px;cursor:pointer;font-weight:500;transition:all 0.2s;}
 .mselbtn.active{background:#00a887;color:#fff;border-color:#007a60;font-weight:700;}
+@media (max-width:600px){ body.no-sync main{padding-top:68px !important;} }
+@media (max-width:480px){
+  .stat-grid{grid-template-columns:repeat(3,1fr) !important;gap:6px;}
+  .scard{padding:10px 8px;} .scard .sl{font-size:12px;letter-spacing:0;margin-bottom:4px;} .scard .sv{font-size:24px;} .scard .ss{font-size:10px;}
+  .ss-tbl th{padding:8px 5px;font-size:12px;letter-spacing:0;white-space:nowrap;} .ss-tbl td{padding:9px 5px;font-size:14px;white-space:nowrap;}
+  .ann-tbl th{padding:9px 3px !important;font-size:13px !important;} .ann-tbl td{padding:9px 3px !important;font-size:16px !important;}
+}
+@media (max-width:380px){ header{padding:0 4px;gap:3px;} .hlogo{font-size:12px;letter-spacing:-0.3px;} .icon-btn{width:26px;height:26px;font-size:13px;} .rbadge{font-size:11px;padding:2px 5px;} #hlogo-img{width:20px !important;height:20px !important;} }
 </style>
 </head>
 <body>
@@ -1014,16 +1022,26 @@ function showConfirm(msg, onOk, title) {
 // ══════════════════════════════════════════
 const GAS_URL = 'https://script.google.com/macros/s/AKfycbzGhpyFc2-a-P8j1hwO4tgcBzgDiFhTKvWeHJzj8fNZDBCZwgrJlCjX12lG-ILcrRVBEw/exec';
 
+const _gasMemo = {};
 async function gasGet(action, params) {
   params = params || {};
   const qs = Object.entries(Object.assign({ action }, params))
     .map(function(kv){ return kv[0]+'='+encodeURIComponent(kv[1]); }).join('&');
-  const res = await fetch(GAS_URL + '?' + qs);
-  return res.json();
+  const url = GAS_URL + '?' + qs;
+  const hit = _gasMemo[url];
+  let pr;
+  if (hit && Date.now() - hit.t < 15000) pr = hit.p;          // 15 秒內相同請求共用結果，避免重複連線
+  else {
+    pr = fetch(url).then(function(r) { return r.json(); });
+    _gasMemo[url] = { t: Date.now(), p: pr };
+    pr.catch(function() { delete _gasMemo[url]; });
+  }
+  return pr.then(function(v) { return v === null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v)); });
 }
 
 async function gasPost(action, data) {
   data = data || {};
+  for (const k in _gasMemo) delete _gasMemo[k];   // 有寫入後，舊的讀取結果作廢
   const res = await fetch(GAS_URL, {
     method: 'POST',
     body: JSON.stringify(Object.assign({ action }, data))
@@ -1061,7 +1079,7 @@ async function loadScheduleFromGSheet(year, month) {
       const emps = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, year, month); });
       let _days = cleanData(data.days); S.unpublished = false;
       if (S.role === 'staff') { const _r = await resolvePublishedDays(year, month, data.days); _days = _r.days; S.unpublished = _r.unpub; }
-      S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days };
+      S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days, role: S.role, unpub: !!S.unpublished };
       try { localStorage.setItem('scheduleData_'+year+'_'+month, JSON.stringify(S.data)); } catch(e) {}
       return true;
     }
@@ -1294,8 +1312,13 @@ async function loginSubmit() {
   var btn = document.querySelector('#login-screen .btn-login');
   if (btn) { btn.disabled = true; btn.textContent = '登入中…'; }
   try {
-    // 先同步最新的員工名冊與密碼（可能已在其他裝置變更），再驗證
-    if (!S._cfgLoaded) { S._cfgLoaded = await loadFromGSheet(); }
+    // 本機已有名冊且帳密核對相符：先直接進入，最新名冊與密碼改在背景核對；否則先同步再驗證
+    if (!S._cfgLoaded) {
+      var _id2 = /^\d{1,3}$/.test(id) ? id.padStart(3, '0') : id, _pre = null, _has = false;
+      try { _pre = findByIdAndPassword(_id2, pw); _has = !!localStorage.getItem('dynamicEmps'); } catch (e) {}
+      if (_pre && !_pre.disabled && _has) { S._cfgStale = true; S._pwUsed = pw; }
+      else { S._cfgLoaded = await loadFromGSheet(); }
+    }
   } catch (e) {}
   if (btn) { btn.disabled = false; btn.textContent = '進入'; }
   doLogin();
@@ -1361,7 +1384,16 @@ async function enterApp() {
 
   // 從 GSheet 載入設定（員工、店別、密碼、角色、假單）
   setSyncStatus('syncing', '連線中...');
-  const connected = S._cfgLoaded ? true : await loadFromGSheet();
+  // 快速進入：本機已有名冊與本月班表（同身分）時先顯示，再於背景更新
+  let _fast = false;
+  try {
+    const _c = JSON.parse(localStorage.getItem('scheduleData_' + S.year + '_' + S.month) || 'null');
+    if (_c && _c.days && _c.role === S.role && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { S.data = _c; S.unpublished = !!_c.unpub; _fast = true; }
+  } catch (e) {}
+  try { const _au = JSON.parse(localStorage.getItem('annualUseCache') || 'null'); if (_au && typeof _au === 'object') S.annualUse = _au; } catch (e) {}
+  if (!_fast) {
+  const connected = (S._cfgLoaded && !S._cfgStale) ? true : await loadFromGSheet();
+  if (connected) S._cfgStale = false;
 
   if (connected) {
     // 嘗試載入當月班表
@@ -1379,6 +1411,7 @@ async function enterApp() {
     if (!S.data) loadDemo();
   }
   try { await applyPublishedView(); } catch (e) {}
+  }
 
   // 清除超過一個月的修改紀錄
   const oneMonthAgo = Date.now() - 30 * 24 * 60 * 60 * 1000;
@@ -1390,10 +1423,10 @@ async function enterApp() {
 
   fetchTwHolidays(S.year);
   if (S.month === 12) fetchTwHolidays(S.year+1);
-  if (backfillHireDates() && S.apiUrl && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { try { saveEmpsToGSheet(window.DYNAMIC_EMPS); } catch (e) {} try { saveStaffRoles(window.STAFF_ROLES); } catch (e) {} }
+  if (backfillHireDates() && !S._cfgStale && S.apiUrl && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { try { saveEmpsToGSheet(window.DYNAMIC_EMPS); } catch (e) {} try { saveStaffRoles(window.STAFF_ROLES); } catch (e) {} }
   if (S.data && S.data.employees) S.data.employees = S.data.employees.filter(function(e) { return empActiveInMonth(e, S.year, S.month); });
   setupUI();
-  try { refreshAnnualUsage().then(function() { if (S.curTab === 'annual' || S.curTab === 'leave') renderCur(); }); } catch (e) {}
+  setTimeout(function() { try { var _b = JSON.stringify(S.annualUse || {}); refreshAnnualUsage().then(function() { if (JSON.stringify(S.annualUse || {}) !== _b && (S.curTab === 'annual' || S.curTab === 'leave' || S.curTab === 'my')) renderCur(); }); } catch (e) {} }, _fast ? 2500 : 800);
   S.curTab = isSelfEmp() ? 'my' : 'today';
 
   // 非 admin 第一次登入強制改密碼
@@ -1403,8 +1436,38 @@ async function enterApp() {
   }
 
   renderCur();
+  if (_fast) _bgRefreshAfterEnter();
   // 員工：比對班表是否有異動
-  if (isSelfEmp()) setTimeout(() => { checkMyScheduleChanges(); }, 300);
+  if (isSelfEmp()) setTimeout(() => { checkMyScheduleChanges(); }, _fast ? 3000 : 300);
+}
+
+// 快速進入後，於背景取得最新名冊／密碼／班表；內容有變才重新繪製
+async function _bgRefreshAfterEnter() {
+  const who = S.staffId;
+  try {
+    if (S._cfgStale) {
+      const ok = await loadFromGSheet();
+      if (S.staffId !== who) return;
+      if (ok) {
+        S._cfgLoaded = true; S._cfgStale = false;
+        const f = findByIdAndPassword(who === 'admin' ? 'admin' : who, S._pwUsed || '');
+        if (!f || f.disabled) {
+          doLogout();
+          document.getElementById('login-err').textContent = '登入資料已更新，請重新登入';
+          return;
+        }
+      }
+    }
+    const before = JSON.stringify(S.data && S.data.days);
+    const ok2 = await loadScheduleFromGSheet(S.year, S.month);
+    if (S.staffId !== who) return;
+    if (ok2) { try { await applyPublishedView(); } catch (e) {} }
+    if (ok2 && JSON.stringify(S.data && S.data.days) !== before) {
+      if (S.data && S.data.employees) S.data.employees = S.data.employees.filter(function(e) { return empActiveInMonth(e, S.year, S.month); });
+      const _mo = document.querySelector('.modal-open, #mo-role:not(.hidden)');
+      if (!_mo) renderCur();
+    }
+  } catch (e) {}
 }
 
 // 是否為「員工本人」身分（含具管理權限的員工如 002；不含 admin 帳號）
@@ -2189,13 +2252,13 @@ function buildMonthTable(editable, onlyStore) {
     return '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 14px;border-radius:12px;font-size:16px;font-weight:700;background:'+st.bg+';color:'+st.color+';border:1.5px solid '+st.border+';">'+name+'</span>';
   }).join('');
 
-  const colg = '<colgroup><col style="width:'+(wide?'72':ph?'38':'56')+'px;"><col style="width:'+(wide?'52':ph?'28':'44')+'px;">'+storeNames.map(()=>(big||wide)?'<col>':'<col style="width:'+(ph?'52':'72')+'px;">').join('')+'</colgroup>';
+  const colg = '<colgroup><col style="width:'+(wide?'72':ph?'36':'56')+'px;"><col style="width:'+(wide?'52':ph?'26':'44')+'px;">'+storeNames.map(()=>(big||wide)?'<col>':'<col style="width:'+(ph?'52':'72')+'px;">').join('')+'</colgroup>';
 
   const storeHdr = storeNames.map(name => {
     const st = Object.values(STORES).find(x=>x.name===name);
     return '<th style="background:#fff;border-bottom:2px solid '+st.color+';font-size:'+(big?'20':wide?'18':'15')+'px;font-weight:800;color:'+st.color+';text-align:center;padding:'+(wide?'12px 4px':'8px 4px')+';">'+name+'</th>';
   }).join('');
-  const hdr = '<tr><th style="position:sticky;left:0;z-index:11;background:#fff;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 4px;text-align:center;">日期</th><th style="position:sticky;left:'+(wide?'72':ph?'38':'56')+'px;z-index:10;background:#f8f9fb;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 3px;text-align:center;border-right:2px solid #eee;"></th>'+storeHdr+'</tr>';
+  const hdr = '<tr><th style="position:sticky;left:0;z-index:11;background:#fff;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 4px;text-align:center;">日期</th><th style="position:sticky;left:'+(wide?'72':ph?'36':'56')+'px;z-index:10;background:#f8f9fb;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 3px;text-align:center;border-right:2px solid #eee;"></th>'+storeHdr+'</tr>';
 
   const SLOTS = ['早','午','晚'];
   let rows = '';
@@ -2219,15 +2282,15 @@ function buildMonthTable(editable, onlyStore) {
       let row = '';
 
       if (isFirst) {
-        row += '<td rowspan="3" style="position:sticky;left:0;z-index:9;background:'+dateBg+';border-right:1px solid #eee;border-bottom:'+dayBorder+';padding:4px 2px;white-space:nowrap;vertical-align:middle;width:'+(wide?'72':ph?'38':'56')+'px;min-width:'+(wide?'72':ph?'38':'56')+'px;max-width:'+(wide?'72':ph?'38':'56')+'px;text-align:center;">'
-          + '<div style="font-size:'+(big?'17':wide?'18':'14')+'px;font-weight:700;color:'+dateColor+';line-height:1.4;">'+m+'/'+d+'</div>'
+        row += '<td rowspan="3" style="position:sticky;left:0;z-index:9;background:'+dateBg+';border-right:1px solid #eee;border-bottom:'+dayBorder+';padding:4px 2px;white-space:nowrap;vertical-align:middle;width:'+(wide?'72':ph?'36':'56')+'px;min-width:'+(wide?'72':ph?'36':'56')+'px;max-width:'+(wide?'72':ph?'36':'56')+'px;text-align:center;">'
+          + '<div style="font-size:'+(big?'17':wide?'18':ph?'12':'14')+'px;font-weight:700;color:'+dateColor+';line-height:1.4;">'+m+'/'+d+'</div>'
           + '<div style="font-size:'+(big?'15':wide?'14':'12')+'px;color:'+dateWdColor+';">'+WD[wd]+'</div>'
           + (holiday ? '<div style="font-size:9px;color:#cc3333;">'+holiday+'</div>' : '')
           + '</td>';
       }
 
       const slotBg2 = isT ? '#f5f9ff' : '#fff';
-      row += '<td style="position:sticky;left:'+(wide?'72':ph?'38':'56')+'px;z-index:8;background:'+slotBg2+';border-right:2px solid #eee;border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';text-align:center;vertical-align:middle;padding:4px 2px;width:'+(wide?'52':ph?'28':'44')+'px;min-width:'+(wide?'52':ph?'28':'44')+'px;">'+slotBadge(slot, wide?18:16)+'</td>';
+      row += '<td style="position:sticky;left:'+(wide?'72':ph?'36':'56')+'px;z-index:8;background:'+slotBg2+';border-right:2px solid #eee;border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';text-align:center;vertical-align:middle;padding:4px 2px;width:'+(wide?'52':ph?'26':'44')+'px;min-width:'+(wide?'52':ph?'26':'44')+'px;">'+slotBadge(slot, wide?18:16)+'</td>';
 
       storeNames.forEach(name => {
         const st = Object.values(STORES).find(x=>x.name===name);
@@ -2241,13 +2304,13 @@ function buildMonthTable(editable, onlyStore) {
 
         let cellContent = people.map(e => {
           const isMe = isSelfEmp() && e.id === S.staffId;
-          return '<span style="margin:'+(ph?'1px':'2px')+';font-size:'+(big?'18':wide?'16':ph?'11.5':'12')+'px;font-weight:600;color:'+(isMe?'#fff':'#111')+';background:'+(isMe?st.color:'#fff')+';border:1.5px solid '+(isMe?st.color:st.border)+';border-radius:20px;padding:'+(big?'4px 13px':wide?'3px 11px':ph?'2px 4px':'2px 9px')+';white-space:nowrap;display:inline-block;">'+e.name+'</span>';
+          return '<span style="margin:'+(ph?'.5px':'2px')+';font-size:'+(big?'18':wide?'16':ph?'11':'12')+'px;font-weight:600;color:'+(isMe?'#fff':'#111')+';background:'+(isMe?st.color:'#fff')+';border:'+(ph?'1':'1.5')+'px solid '+(isMe?st.color:st.border)+';border-radius:20px;padding:'+(big?'4px 13px':wide?'3px 11px':ph?'2px 2px':'2px 9px')+';white-space:nowrap;display:inline-block;">'+e.name+'</span>';
         }).join('');
         if (people.length === 4) cellContent = '<div class="pgrid4t">' + cellContent + '</div>';
 
         const canEdit = editable && (!isPastDate || S.role === 'admin');
         const editAttr = canEdit ? 'data-edit="1" data-d="'+d+'" data-store="'+name+'" data-slot="'+slot+'" data-sli="'+sli+'"' : '';
-        row += '<td '+editAttr+' style="background:'+storeBg2+';border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';border-right:1px solid #eee;padding:'+(big?'8px 6px':wide?'7px 4px':'3px 4px')+';text-align:center;vertical-align:middle;min-width:'+(wide?'0':ph?'52px':'72px')+';'+(canEdit?'cursor:pointer;':'')+'">'
+        row += '<td '+editAttr+' style="background:'+storeBg2+';border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';border-right:1px solid #eee;padding:'+(big?'8px 6px':wide?'7px 4px':ph?'3px 2px':'3px 4px')+';text-align:center;vertical-align:middle;min-width:'+(wide?'0':ph?'52px':'72px')+';'+(canEdit?'cursor:pointer;':'')+'">'
           + cellContent + '</td>';
       });
 
@@ -2579,7 +2642,7 @@ function renderScheduleEdit() {
     <div id="clear-btn-area" style="margin-bottom:10px;display:none;"></div>
     <div style="border-radius:12px;border:1px solid #e0e4e9;box-shadow:0 2px 10px rgba(0,0,0,0.04);overflow:hidden;background:#fff;">
       <div id="month-body-wrap" style="overflow:auto;max-height:calc(100dvh - 300px);" onscroll="syncMonthScroll(this)">
-        <table style="border-collapse:collapse;table-layout:fixed;background:#fff;width:${window.innerWidth > 700 ? '100%' : 'max-content'};" id="month-body-tbl">
+        <table style="border-collapse:collapse;table-layout:fixed;background:#fff;width:${window.innerWidth > 0 ? '100%' : 'max-content'};" id="month-body-tbl">
           ${colg}
           <thead style="position:sticky;top:0;z-index:10;background:#fff;box-shadow:0 2px 4px rgba(0,0,0,0.08);">
             ${hdr}
@@ -2716,10 +2779,15 @@ async function refreshAnnualUsage() {
   async function getMonth(y, m) {
     if (S.data && S.data.year === y && S.data.month === m) return S.data;
     var k = y + '-' + m;
-    if (!(k in memo)) memo[k] = await _adLoadMonth(y, m);
+    if (!(k in memo)) memo[k] = _adLoadMonth(y, m);
     return memo[k];
   }
   var reqs = (S.leaveRequests || []).filter(function(r) { return r.status === 'approved' && r.leaveType === '特休'; });
+  emps.forEach(function(e0) {   // 先同時送出所有月份的讀取，避免逐月等待
+    var g0 = leavePeriod(_hireOf(e0)); if (!g0 || !g0.entitled) return;
+    var y0 = g0.start.getFullYear(), m0 = g0.start.getMonth() + 1, l0 = g0.end.getFullYear() * 12 + g0.end.getMonth();
+    while (y0 * 12 + (m0 - 1) <= l0) { getMonth(y0, m0); m0++; if (m0 > 12) { m0 = 1; y0++; } }
+  });
   for (var i = 0; i < emps.length; i++) {
     var e = emps[i];
     var g = leavePeriod(_hireOf(e));
@@ -2760,6 +2828,7 @@ async function refreshAnnualUsage() {
     }
     S.annualUse[e.id] = { sess: total };
   }
+  try { localStorage.setItem('annualUseCache', JSON.stringify(S.annualUse)); } catch (e) {}
 }
 // 同步取得某員工目前特休狀況（使用快取）
 function annualStatus(emp) {
@@ -2802,7 +2871,7 @@ function renderAnnual() {
   var h = '<div style="font-size:22px;font-weight:800;color:var(--text);margin-bottom:4px;">特休管理</div>';
   h += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;"><div style="font-size:16px;color:var(--text3);">' + yr + ' 年度（1/1 至 12/31）　單位：天</div>'
     + '</div>';
-  h += '<div style="overflow-x:auto;background:#fff;border:1.5px solid var(--border);border-radius:14px;"><table style="width:100%;border-collapse:collapse;">' +
+  h += '<div style="overflow-x:auto;background:#fff;border:1.5px solid var(--border);border-radius:14px;"><table class="ann-tbl" style="width:100%;border-collapse:collapse;">' +
     '<thead><tr><th style="' + th + '">編號</th><th style="' + th + 'text-align:left;">姓名</th><th style="' + th + '">到職日</th><th style="' + th + '">今年特休</th><th style="' + th + '">已休／已排</th><th style="' + th + '">剩餘</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
   if (warn) h += '<div style="margin-top:12px;font-size:15px;color:var(--text2);line-height:1.7;">橘底：距年底 30 天內仍有未休，請安排休畢；紅底：已超休。未休完的部分，年度結束時須折發工資，或經雙方協商遞延。</div>';
   return h;
