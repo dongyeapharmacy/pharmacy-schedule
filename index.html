@@ -919,7 +919,7 @@ const DEFAULT_STAFF_ROLES = {
   '007': { stores:['河南','逢甲','大雅'], canLeave:true,  canSchedit:false }, // 黃冠圖
   '008': { stores:['河南','逢甲','大雅'], canLeave:true,  canSchedit:false }, // 蔡坤田
   '001': { stores:['河南','逢甲','大雅'], canLeave:false, canSchedit:true  }, // 張哲偉（老闆）
-  '009': { stores:['河南','逢甲','大雅'], canLeave:false, canSchedit:true  }, // 蔡靜慧（老闆娘）
+  '009': { stores:['河南','逢甲','大雅'], canLeave:false, canSchedit:true, canLeaveAdmin:true, canAnnual:true, canReport:true, canHistory:true }, // 蔡靜慧（老闆娘）：排班作業、登錄休假、特休管理、修改紀錄、每月報表
   '002': { stores:['河南','逢甲','大雅'], canLeave:true,  canSchedit:false }, // 張耿頡
   '045': { stores:['河南','逢甲','大雅'], canLeave:true,  canSchedit:false }, // 林恩賢
   '005': { stores:['河南','逢甲','大雅'], canLeave:true,  canSchedit:false }, // 陳茹薏
@@ -1080,7 +1080,7 @@ async function loadScheduleFromGSheet(year, month) {
     if (data && data.days) {
       const emps = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, year, month); });
       let _days = cleanData(data.days); S.unpublished = false;
-      if (S.role === 'staff') { const _r = await resolvePublishedDays(year, month, data.days); _days = _r.days; S.unpublished = _r.unpub; }
+      if (viewsPublishedOnly()) { const _r = await resolvePublishedDays(year, month, data.days); _days = _r.days; S.unpublished = _r.unpub; }
       S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days, role: S.role, unpub: !!S.unpublished };
       try { localStorage.setItem('scheduleData_'+year+'_'+month, JSON.stringify(S.data)); } catch(e) {}
       return true;
@@ -1119,6 +1119,12 @@ async function savePublishedMonth(y, m, days) {
   if (r && r.success === false) throw new Error('儲存失敗');
 }
 // 決定員工端要顯示哪一份班表：有已發布版本就用它；沒有時，本月以前沿用現有班表（舊資料相容），之後的月份顯示「尚未發布」
+// 只能看已發布版本者：一般員工；具「排班作業」權限的員工與管理者看草稿
+function viewsPublishedOnly() {
+  if (S.role !== 'staff') return false;
+  var r = window.STAFF_ROLES && window.STAFF_ROLES[S.staffId];
+  return !(r && r.canSchedit);
+}
 async function resolvePublishedDays(y, m, draftDays) {
   const pub = await getPublishedMonth(y, m);
   if (pub && pub.days) return { days: pub.days, unpub: false };
@@ -1130,7 +1136,7 @@ async function resolvePublishedDays(y, m, draftDays) {
   };
 }
 async function applyPublishedView() {
-  if (S.role !== 'staff' || !S.data || !S.data.days) { S.unpublished = false; return; }
+  if (!viewsPublishedOnly() || !S.data || !S.data.days) { S.unpublished = false; return; }
   const r = await resolvePublishedDays(S.data.year || S.year, S.data.month || S.month, S.data.days);
   S.data = Object.assign({}, S.data, { days: r.days });
   S.unpublished = r.unpub;
@@ -1604,9 +1610,10 @@ function setupUI() {
   // 分隔線下三項：依權限
   const canSchedit    = isAdmin || myRole.canSchedit;
   const canReport     = isAdmin || myRole.canReport;
-  const canHistory    = isAdmin; // 修改紀錄僅 admin
+  const canHistory    = isAdmin || !!myRole.canHistory;
+  const canAnnual     = isAdmin || !!myRole.canAnnual;
   const canLeaveAdmin = isAdmin || myRole.canLeaveAdmin; // 審核假單
-  const showAdmin = canSchedit || canReport || canHistory || canLeaveAdmin;
+  const showAdmin = canSchedit || canReport || canHistory || canLeaveAdmin || canAnnual;
 
   const divAdmin = document.getElementById('div-admin');
   if (divAdmin) divAdmin.style.display = showAdmin ? '' : 'none';
@@ -1618,7 +1625,7 @@ function setupUI() {
   if (statsEl) statsEl.style.display = canReport ? '' : 'none';
 
   const annualEl = document.getElementById('tab-annual');
-  if (annualEl) annualEl.style.display = isAdmin ? '' : 'none';
+  if (annualEl) annualEl.style.display = canAnnual ? '' : 'none';
   const histEl = document.getElementById('tab-history');
   if (histEl) histEl.style.display = canHistory ? '' : 'none';
 
@@ -4646,7 +4653,7 @@ function ackMyChanges() {
 }
 function myChangeBanner() {
   var ch = (S.myChanges || []);
-  if (S.role === 'staff' && S.unpublished && S.data) return '<div style="background:#f1f3f5;border:1.5px solid #cfd4da;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-size:17px;color:#444;">民國 ' + (S.data.year - 1911) + ' 年 ' + S.data.month + ' 月班表尚未發布。</div>';
+  if (viewsPublishedOnly() && S.unpublished && S.data) return '<div style="background:#f1f3f5;border:1.5px solid #cfd4da;border-radius:12px;padding:12px 16px;margin-bottom:14px;font-size:17px;color:#444;">民國 ' + (S.data.year - 1911) + ' 年 ' + S.data.month + ' 月班表尚未發布。</div>';
   if (!isSelfEmp() || !ch.length) return '';
   var body = ch.map(function(c) {
     return '<div style="margin-bottom:6px;">民國 ' + (c.y - 1911) + ' 年 ' + c.m + ' 月班表已更新，請查看最新班表。</div>';
@@ -5354,6 +5361,12 @@ function buildRoleModal(tab) {
 
         </div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">${storeChips}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+          <label style="font-size:12px;color:var(--text3);white-space:nowrap;">功能：</label>
+          ${[['schedit','排班作業','canSchedit'],['leaveadmin','登錄休假','canLeaveAdmin'],['annual','特休管理','canAnnual'],['history','修改紀錄','canHistory'],['report','每月報表','canReport']].map(function(f){
+            return '<label style="font-size:12px;display:flex;align-items:center;gap:3px;cursor:pointer;"><input type="checkbox" id="rl-g-'+f[0]+'-'+emp.id+'" '+(role[f[2]]?'checked':'')+' style="width:14px;height:14px;">'+f[1]+'</label>';
+          }).join('')}
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px;">
           <label style="font-size:12px;color:var(--text3);white-space:nowrap;">到職：</label>
           ${makeDateInput('emp-hire-'+origIdx, emp.hireDate||'', 'updateLeaveInfo('+origIdx+')')}
@@ -5513,27 +5526,14 @@ function saveEmpSettings() {
     const storeBtns = document.querySelectorAll(`[data-emp="${emp.id}"]`);
     const stores = [];
     storeBtns.forEach(btn => { if (btn.dataset.active === 'true') stores.push(btn.dataset.store); });
-    // 讀取各店別權限
-    const storePerms = {};
-    const activeStores = (window.DYNAMIC_STORES||[]).filter(s=>s.active!==false);
-    activeStores.forEach(s => {
-      storePerms[s.name] = {
-        schedit: document.getElementById(`rl-schedit-${emp.id}-${s.name}`)?.checked ?? false,
-        report:  document.getElementById(`rl-report-${emp.id}-${s.name}`)?.checked ?? false,
-        history: document.getElementById(`rl-history-${emp.id}-${s.name}`)?.checked ?? false,
-      };
-    });
-    // 全域權限（任一店有就算有）
-    const canSchedit    = Object.values(storePerms).some(p=>p.schedit);
-    const canReport     = Object.values(storePerms).some(p=>p.report);
-    const canHistory    = Object.values(storePerms).some(p=>p.history);
-    // 審核假單依店別
-    stores.forEach(s => {
-      if (!storePerms[s]) storePerms[s] = {};
-      storePerms[s].leaveadmin = document.getElementById('rl-leaveadmin-'+id+'-'+s)?.checked ?? false;
-    });
-    const canLeaveAdmin = Object.values(storePerms).some(p=>p.leaveadmin);
-    window.STAFF_ROLES[id] = { stores: stores.length ? stores : getActiveStoreNames(), canLeave: true, canSchedit, canReport, canHistory, canLeaveAdmin, storePerms };
+    // 功能權限（若該員工的列目前未顯示，例如被搜尋篩掉，則沿用原本設定）
+    const oldRole = window.STAFF_ROLES[emp.id] || {};
+    const gv = function(flag, oldKey) { const el = document.getElementById('rl-g-' + flag + '-' + emp.id); return el ? el.checked : !!oldRole[oldKey]; };
+    const canSchedit = gv('schedit', 'canSchedit'), canLeaveAdmin = gv('leaveadmin', 'canLeaveAdmin'), canAnnual = gv('annual', 'canAnnual'),
+          canHistory = gv('history', 'canHistory'), canReport = gv('report', 'canReport');
+    const storePerms = oldRole.storePerms || {};
+    if (id !== emp.id) delete window.STAFF_ROLES[emp.id];
+    window.STAFF_ROLES[id] = { stores: stores.length ? stores : getActiveStoreNames(), canLeave: true, canSchedit, canReport, canHistory, canLeaveAdmin, canAnnual, storePerms };
     const hireEl   = document.getElementById(`emp-hire-${idx}`);
     const resignEl = document.getElementById(`emp-resign-${idx}`);
     const hireDate   = hireEl   ? hireEl.value   : (emp.hireDate   || '');
