@@ -732,8 +732,8 @@ const STORES = {
   // 'G':{ name:'新店', color:'#117744', bg:'#d4f5e4', border:'#77ddaa' },
   // 'H':{ name:'新店', color:'#117744', bg:'#d4f5e4', border:'#77ddaa' },
 };
-const STORE_COLORS = Object.fromEntries(Object.entries(STORES).map(([k,v])=>[k,v.color]));
-const STORE_BG     = Object.fromEntries(Object.entries(STORES).map(([k,v])=>[k,v.bg]));
+var STORE_COLORS = Object.fromEntries(Object.entries(STORES).map(([k,v])=>[k,v.color]));
+var STORE_BG     = Object.fromEntries(Object.entries(STORES).map(([k,v])=>[k,v.bg]));
 const SC_CLASS = { 'A':'sc-A','C':'sc-C','B':'sc-B','D':'sc-D','E':'sc-E','F':'sc-F' };
 
 const LEAVE_INFO = {
@@ -1062,7 +1062,7 @@ async function loadFromGSheet() {
       gasGet('getLeaveReqs'),
     ]);
     if (emps && Array.isArray(emps))       { emps = cleanData(emps); window.DYNAMIC_EMPS    = emps;      try { localStorage.setItem('dynamicEmps',    JSON.stringify(emps));      } catch(e){} }
-    if (stores && Array.isArray(stores))   { stores = cleanData(stores); window.DYNAMIC_STORES  = stores;    try { localStorage.setItem('dynamicStores',  JSON.stringify(stores));    } catch(e){} }
+    if (stores && Array.isArray(stores))   { stores = cleanData(stores); window.DYNAMIC_STORES  = stores;    try { localStorage.setItem('dynamicStores',  JSON.stringify(stores));    } catch(e){} try { _rebuildStores(stores); } catch(e){} }
     if (passwords && typeof passwords==='object') { window.STAFF_PASSWORDS = passwords; try { localStorage.setItem('staffPasswords', JSON.stringify(passwords)); } catch(e){} }
     if (roles && typeof roles==='object')  { roles = cleanData(roles); window.STAFF_ROLES     = roles;     try { localStorage.setItem('staffRoles',     JSON.stringify(roles));     } catch(e){} }
     if (leaveReqs && Array.isArray(leaveReqs)) { leaveReqs = cleanData(leaveReqs); S.leaveRequests = leaveReqs;   try { localStorage.setItem('leaveRequests',  JSON.stringify(leaveReqs)); } catch(e){} }
@@ -3182,10 +3182,11 @@ function renderMy() {
           + [p.s1, p.s2, p.s3].map((n, i) => n
             ? '<span class="my-circ" style="display:inline-flex;align-items:center;justify-content:center;border:1.5px solid #555;border-radius:50%;font-weight:700;color:#333;line-height:1;">' + ['早','午','晚'][i] + '</span>'
               + '<span class="my-sn" style="color:#222;font-weight:700;"><span class="sn-full">' + n + '</span><span class="sn-short">' + String(n).charAt(0) + '</span></span>'
-            : '').join('') + '</div>';
+            : '<span class="my-circ" style="display:inline-flex;align-items:center;justify-content:center;border:1.5px dashed #c9ced6;border-radius:50%;font-weight:600;color:#c9ced6;line-height:1;">' + ['早','午','晚'][i] + '</span>'
+              + '<span class="my-sn" style="color:#c9ced6;font-weight:600;">—</span>').join('') + '</div>';
       }
     } else {
-      shiftHtml = `<div style="margin-top:8px;text-align:center;font-size:15px;font-weight:500;color:#888;">${empWorksOn(emp, y, m, d) ? '休' : '—'}</div>`;
+      shiftHtml = `<div style="margin-top:8px;text-align:center;font-size:17px;font-weight:700;color:${empWorksOn(emp, y, m, d) ? '#d32f2f' : '#888'};">${empWorksOn(emp, y, m, d) ? '休' : '—'}</div>`;
     }
 
     const cellBorder = isToday ? '3px solid #1a1a1a' : '1px solid #dfe3e8';
@@ -5227,6 +5228,7 @@ function saveStores(list) {
   saveStoresToGSheet(list);
 }
 if (!window.DYNAMIC_STORES) window.DYNAMIC_STORES = loadStores();
+try { _rebuildStores(window.DYNAMIC_STORES); } catch (e) {}
 
 function getActiveStoreNames() {
   return (window.DYNAMIC_STORES || []).filter(s => s.active !== false).map(s => s.name);
@@ -5630,20 +5632,32 @@ function saveStoreSettings() {
   _rebuildStores(newStores);
 
   closeRoleModal();
-  showToast('✓ 店別設定已儲存，重新整理後完整生效', 'ok');
+  showToast('✓ 店別設定已儲存', 'ok');
   renderCur();
 }
 
 // 動態重建 STORES 物件（A/B/C... 對應店名）
 function _rebuildStores(storeList) {
-  const active = storeList.filter(s => s.active !== false);
-  const codes = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
-  active.forEach((s, i) => {
-    const code1 = codes[i * 2];
-    const code2 = codes[i * 2 + 1];
-    if (code1) STORES[code1] = { name: s.name, color: s.color, bg: s.bg || s.color+'22', border: s.border || s.color+'88' };
-    if (code2) STORES[code2] = { name: s.name, color: s.color, bg: s.bg || s.color+'22', border: s.border || s.color+'88' };
+  // 依店別在清單中的順序固定對應代碼：第1店 A/C、第2店 B/D、第3店 E/F、之後 G/H、I/J…（停用店別仍保留代碼，不位移）
+  const pairs = [['A','C'],['B','D'],['E','F'],['G','H'],['I','J'],['K','L'],['M','N'],['O','P'],['Q','R'],['S','T']];
+  (storeList || []).forEach((st, i) => {
+    const pr = pairs[i]; if (!pr || !st) return;
+    const info = { name: st.name, color: st.color, bg: st.bg || st.color + '22', border: st.border || st.color + '88' };
+    pr.forEach(c => { STORES[c] = Object.assign({}, info); STORE_COLORS[c] = info.color; STORE_BG[c] = info.bg; });
   });
+  _applyStoreCss();
+}
+// 以店別顏色產生班別標籤（sc-A…）的樣式，使修改顏色後各畫面一致
+function _applyStoreCss() {
+  const pairs = { A:'A', C:'A', B:'B', D:'B', E:'E', F:'E' };
+  let css = '';
+  Object.keys(pairs).forEach(c => {
+    const st = STORES[c]; if (!st) return;
+    css += '.sc-' + c + '{background:' + st.bg + ';color:' + st.color + ';border:1.5px solid ' + st.border + ';}\n';
+  });
+  let el = document.getElementById('store-css');
+  if (!el) { el = document.createElement('style'); el.id = 'store-css'; document.head.appendChild(el); }
+  el.textContent = css;
 }
 
 // ── 儲存密碼設定 ──
@@ -5687,10 +5701,10 @@ function deleteEmp(idx) {
 
 function deleteStore(idx) {
   showConfirm(
-    '確定刪除此店別？\n\n歷史班表中的資料仍會保留，但新排班中將不再出現此店。',
+    '確定停用此店別？\n\n歷史班表中的資料仍會保留，但新排班中將不再出現此店。',
     function() {
       const stores = window.DYNAMIC_STORES || [];
-      stores.splice(idx, 1);
+      if (stores[idx]) stores[idx].active = false;   // 改為停用而非移除，避免班別代碼位移、歷史班表錯店
       window.DYNAMIC_STORES = stores;
       saveStores(stores);
       document.getElementById('mo-role').innerHTML = buildRoleModal('store');
