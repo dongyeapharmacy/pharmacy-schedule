@@ -1083,6 +1083,18 @@ async function loadScheduleFromGSheet(year, month) {
       if (viewsPublishedOnly()) { const _r = await resolvePublishedDays(year, month, data.days); _days = _r.days; S.unpublished = _r.unpub; }
       S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days, role: S.role, unpub: !!S.unpublished };
       try { localStorage.setItem('scheduleData_'+year+'_'+month, JSON.stringify(S.data)); } catch(e) {}
+      if (S.isDemo) { S.isDemo = false; setSyncStatus('ok', '已連線'); }
+      return true;
+    }
+    if (data && typeof data === 'object' && !data.error) {
+      // 已連線但該月份尚無班表（例如新的 Google Sheet）：顯示空白月份，不套用示範資料
+      const emps2 = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, year, month); });
+      const dim = new Date(year, month, 0).getDate();
+      let _days2 = Array.from({length: dim}, function(_, i) { return { date: i + 1, weekday: WD[new Date(year, month - 1, i + 1).getDay()], shifts: Object.fromEntries(emps2.map(function(e){ return [e.id, '休']; })) }; });
+      S.unpublished = false;
+      if (viewsPublishedOnly()) { const _r2 = await resolvePublishedDays(year, month, _days2); _days2 = _r2.days; S.unpublished = _r2.unpub; }
+      S.data = { year: year, month: month, employees: emps2.length ? emps2 : getDemoEmps(), days: _days2, role: S.role, unpub: !!S.unpublished, blank: true };
+      if (S.isDemo) { S.isDemo = false; setSyncStatus('ok', '已連線'); }
       return true;
     }
     return false;
@@ -1434,7 +1446,7 @@ async function enterApp() {
   if (backfillHireDates() && !S._cfgStale && S.apiUrl && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { try { saveEmpsToGSheet(window.DYNAMIC_EMPS); } catch (e) {} try { saveStaffRoles(window.STAFF_ROLES); } catch (e) {} }
   if (S.data && S.data.employees) S.data.employees = S.data.employees.filter(function(e) { return empActiveInMonth(e, S.year, S.month); });
   setupUI();
-  setTimeout(function() { try { var _b = JSON.stringify(S.annualUse || {}); refreshAnnualUsage().then(function() { if (JSON.stringify(S.annualUse || {}) !== _b && (S.curTab === 'annual' || S.curTab === 'leave' || S.curTab === 'my')) renderCur(); }); } catch (e) {} }, _fast ? 2500 : 800);
+  if (S.role !== 'admin') setTimeout(function() { try { var _b = JSON.stringify(S.annualUse || {}); refreshAnnualUsage().then(function() { if (JSON.stringify(S.annualUse || {}) !== _b && (S.curTab === 'annual' || S.curTab === 'leave' || S.curTab === 'my')) renderCur(); }); } catch (e) {} }, 10000);   // 延後執行，避免與切換月份的讀取搶頻寬；管理者於開啟特休頁面時才計算
   S.curTab = isSelfEmp() ? 'my' : 'today';
 
   // 非 admin 第一次登入強制改密碼
@@ -2999,18 +3011,51 @@ function _doClearSchedule() {
 function _stashMonth() {
   try { if (S.data && S.data.days) localStorage.setItem('scheduleData_' + S.data.year + '_' + S.data.month, JSON.stringify(S.data)); } catch (e) {}
 }
+let _lmdSeq = 0;
 async function loadMonthData() {
-  const y = S.year, m = S.month;
-  let ok = false;
-  try { ok = await loadScheduleFromGSheet(y, m); } catch (e) { ok = false; }
-  if (S.year !== y || S.month !== m) return;   // 載入期間又切換了月份，以最新一次為準
-  if (!ok) {
-    let c = null;
-    try { c = JSON.parse(localStorage.getItem('scheduleData_' + y + '_' + m) || 'null'); } catch (e) {}
-    if (c && c.days) S.data = c; else loadDemo();
-    try { await applyPublishedView(); } catch (e) {}
+  const y = S.year, m = S.month, seq = ++_lmdSeq;
+  // 本機已有該月資料（同身分）：先立刻顯示，再於背景取得最新
+  let c = null;
+  try { c = JSON.parse(localStorage.getItem('scheduleData_' + y + '_' + m) || 'null'); } catch (e) {}
+  const hasCache = !!(c && c.days && c.role === S.role);
+  if (hasCache) {
+    S.data = c; S.unpublished = !!c.unpub;
+    renderCur();
+  } else {
+    S.data = null; renderCur();   // 顯示「讀取中」而非沿用上個月畫面
   }
-  renderCur();
+  let ok = false;
+  const before = hasCache ? JSON.stringify(c.days) : '';
+  try { ok = await loadScheduleFromGSheet(y, m); } catch (e) { ok = false; }
+  if (seq !== _lmdSeq || S.year !== y || S.month !== m) return;   // 載入期間又切換了月份，以最新一次為準
+  if (!ok) {
+    if (!hasCache) {
+      let c2 = null;
+      try { c2 = JSON.parse(localStorage.getItem('scheduleData_' + y + '_' + m) || 'null'); } catch (e) {}
+      if (c2 && c2.days) S.data = c2; else loadDemo();
+      try { await applyPublishedView(); } catch (e) {}
+      renderCur();
+    }
+    return;
+  }
+  if (!hasCache || JSON.stringify(S.data && S.data.days) !== before) renderCur();
+  _prefetchNeighbors(y, m);
+}
+// 背景預先讀取前後月份，切換月份時可立即顯示
+function _prefetchNeighbors(y, m) {
+  setTimeout(function() {
+    [[m - 1 < 1 ? y - 1 : y, m - 1 < 1 ? 12 : m - 1], [m + 1 > 12 ? y + 1 : y, m + 1 > 12 ? 1 : m + 1]].forEach(function(ym) {
+      try {
+        if (localStorage.getItem('scheduleData_' + ym[0] + '_' + ym[1])) return;
+        gasGet('getSchedule', { year: ym[0], month: ym[1] }).then(function(d) {
+          if (!d || !d.days || (S.year === ym[0] && S.month === ym[1])) return;
+          var emps = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, ym[0], ym[1]); });
+          if (viewsPublishedOnly()) return;   // 員工需依發布版本，由實際切換時處理
+          try { localStorage.setItem('scheduleData_' + ym[0] + '_' + ym[1], JSON.stringify({ year: ym[0], month: ym[1], employees: emps, days: cleanData(d.days), role: S.role, unpub: false })); } catch (e) {}
+        }).catch(function() {});
+      } catch (e) {}
+    });
+  }, 1500);
 }
 function _moveMonth(delta) {
   _stashMonth();
