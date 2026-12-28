@@ -695,6 +695,8 @@ header{left:0 !important;}
   <div class="tab atab" id="tab-annual"  onclick="sw('annual')"   style="display:none;">特休管理</div>
   <div class="tab atab" id="tab-history" onclick="sw('history')"  style="display:none;">修改紀錄</div>
   <div class="tab atab" id="tab-stats"   onclick="sw('stats')"    style="display:none;">每月報表</div>
+  <div class="tabs-divider"></div>
+  <div class="tab" id="tab-reload" onclick="hardReload()">🔄 重新整理</div>
 </div>
 
 <main id="main"></main>
@@ -1993,7 +1995,44 @@ async function _syncEditorView(force) {
   _edSyncBusy = false;
 }
 setInterval(function() { try { _syncEditorView(false); } catch (e) {} }, 30000);
-document.addEventListener('visibilitychange', function() { if (!document.hidden) { try { _syncEditorView(false); } catch (e) {} } });
+document.addEventListener('visibilitychange', function() { if (!document.hidden) { try { _syncEditorView(false); } catch (e) {} try { checkAppUpdate(false); } catch (e) {} } });
+
+// ══════════════════════════════════════════
+//  版本更新檢查（手機桌面捷徑無法下拉重整時使用）
+// ══════════════════════════════════════════
+const APP_VER = '2026-12-28-b';
+var _updChecked = 0;
+function hardReload() {
+  try { if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }); } catch (e) {}
+  try { if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) navigator.serviceWorker.getRegistrations().then(function(rs) { rs.forEach(function(r) { r.unregister(); }); }); } catch (e) {}
+  setTimeout(function() { location.replace(location.pathname + '?v=' + Date.now()); }, 150);
+}
+function showUpdateBar() {
+  if (document.getElementById('upd-bar')) return;
+  var b = document.createElement('div');
+  b.id = 'upd-bar';
+  b.onclick = hardReload;
+  b.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;z-index:9999;background:#1f5f99;color:#fff;border-radius:14px;padding:14px 16px;font-size:18px;font-weight:800;text-align:center;box-shadow:0 4px 18px rgba(0,0,0,.3);cursor:pointer;';
+  b.textContent = '🔄 有新版本，點此立即更新';
+  document.body.appendChild(b);
+}
+async function checkAppUpdate(manual) {
+  if (location.protocol === 'file:') { if (manual) showToast('目前為本機檔案，無法檢查更新', 'err'); return; }
+  var now = Date.now();
+  if (!manual && now - _updChecked < 60000) return;
+  _updChecked = now;
+  try {
+    var r = await fetch(location.pathname + '?_=' + now, { cache: 'no-store' });
+    if (!r.ok) return;
+    var t = await r.text();
+    var m = /const APP_VER\s*=\s*'([^']+)'/.exec(t);
+    if (m && m[1] !== APP_VER) { showUpdateBar(); }
+    else if (manual) showToast('已是最新版本', 'ok');
+  } catch (e) { if (manual) showToast('無法檢查更新，請確認網路', 'err'); }
+}
+setTimeout(function() { checkAppUpdate(false); }, 4000);
+setInterval(function() { checkAppUpdate(false); }, 300000);
+
 
 function renderToday() {
   const now = new Date();
