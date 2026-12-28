@@ -399,10 +399,10 @@ header{left:0 !important;}
 
   /* 月班表：手機版欄寬更緊湊 */
   #month-body-tbl col:first-child { width:40px !important; min-width:40px !important; }
-  #month-body-tbl col:nth-child(2) { width:18px !important; min-width:18px !important; }
+  #month-body-tbl col:nth-child(2) { width:32px !important; min-width:32px !important; }
   #month-body-tbl col + col + col,
   #month-body-tbl col + col + col + col,
-  #month-body-tbl col + col + col + col + col { min-width:0 !important; width:calc((100vw - 78px) / 3) !important; }
+  #month-body-tbl col + col + col + col + col { min-width:0 !important; width:calc((100vw - 120px) / 3) !important; }
 
   /* 申請休假月曆：格子更小 */
   .cal-day{ font-size:16px; border-radius:6px; }
@@ -2347,13 +2347,13 @@ function buildMonthTable(editable, onlyStore) {
     return '<span style="display:inline-flex;align-items:center;gap:4px;padding:4px 14px;border-radius:12px;font-size:16px;font-weight:700;background:'+st.bg+';color:'+st.color+';border:1.5px solid '+st.border+';">'+name+'</span>';
   }).join('');
 
-  const colg = '<colgroup><col style="width:'+(wide?'72':ph?'36':'56')+'px;"><col style="width:'+(wide?'52':ph?'26':'44')+'px;">'+storeNames.map(()=>(big||wide)?'<col>':'<col style="width:'+(ph?'52':'72')+'px;">').join('')+'</colgroup>';
+  const colg = '<colgroup><col style="width:'+(wide?'72':ph?'40':'56')+'px;"><col style="width:'+(wide?'52':ph?'32':'44')+'px;">'+storeNames.map(()=>(big||wide||ph)?'<col>':'<col style="width:'+(ph?'52':'72')+'px;">').join('')+'</colgroup>';
 
   const storeHdr = storeNames.map(name => {
     const st = Object.values(STORES).find(x=>x.name===name);
     return '<th style="background:#fff;border-bottom:2px solid '+st.color+';font-size:'+(big?'20':wide?'18':'15')+'px;font-weight:800;color:'+st.color+';text-align:center;padding:'+(wide?'12px 4px':'8px 4px')+';">'+name+'</th>';
   }).join('');
-  const hdr = '<tr><th style="position:sticky;left:0;z-index:11;background:#fff;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 4px;text-align:center;">日期</th><th style="position:sticky;left:'+(wide?'72':ph?'36':'56')+'px;z-index:10;background:#f8f9fb;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 3px;text-align:center;border-right:2px solid #eee;"></th>'+storeHdr+'</tr>';
+  const hdr = '<tr><th style="position:sticky;left:0;z-index:11;background:#fff;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 0;text-align:center;width:'+(wide?'72':ph?'40':'56')+'px;min-width:'+(wide?'72':ph?'40':'56')+'px;">日期</th><th style="position:sticky;left:'+(wide?'72':ph?'40':'56')+'px;z-index:10;background:#f8f9fb;border-bottom:2px solid var(--border);font-size:12px;color:var(--text3);padding:6px 0;text-align:center;border-right:2px solid #eee;width:'+(wide?'52':ph?'32':'44')+'px;min-width:'+(wide?'52':ph?'32':'44')+'px;"></th>'+storeHdr+'</tr>';
 
   const SLOTS = ['早','午','晚'];
   let rows = '';
@@ -2377,7 +2377,7 @@ function buildMonthTable(editable, onlyStore) {
       let row = '';
 
       if (isFirst) {
-        row += '<td rowspan="3" style="position:sticky;left:0;z-index:9;background:'+dateBg+';border-right:1px solid #eee;border-bottom:'+dayBorder+';padding:4px 2px;white-space:nowrap;vertical-align:middle;width:'+(wide?'72':ph?'36':'56')+'px;min-width:'+(wide?'72':ph?'36':'56')+'px;max-width:'+(wide?'72':ph?'36':'56')+'px;text-align:center;">'
+        row += '<td rowspan="3" style="position:sticky;left:0;z-index:9;background:'+dateBg+';border-right:1px solid #eee;border-bottom:'+dayBorder+';padding:4px 2px;white-space:nowrap;vertical-align:middle;width:'+(wide?'72':ph?'40':'56')+'px;min-width:'+(wide?'72':ph?'40':'56')+'px;max-width:'+(wide?'72':ph?'40':'56')+'px;text-align:center;">'
           + '<div style="font-size:'+(big?'17':wide?'18':ph?'12':'14')+'px;font-weight:700;color:'+dateColor+';line-height:1.4;">'+m+'/'+d+'</div>'
           + '<div style="font-size:'+(big?'15':wide?'14':'12')+'px;color:'+dateWdColor+';">'+WD[wd]+'</div>'
           + (holiday ? '<div style="font-size:9px;color:#cc3333;">'+holiday+'</div>' : '')
@@ -2385,7 +2385,7 @@ function buildMonthTable(editable, onlyStore) {
       }
 
       const slotBg2 = isT ? '#f5f9ff' : '#fff';
-      row += '<td style="position:sticky;left:'+(wide?'72':ph?'36':'56')+'px;z-index:8;background:'+slotBg2+';border-right:2px solid #eee;border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';text-align:center;vertical-align:middle;padding:4px 2px;width:'+(wide?'52':ph?'26':'44')+'px;min-width:'+(wide?'52':ph?'26':'44')+'px;">'+slotBadge(slot, wide?18:16)+'</td>';
+      row += '<td style="position:sticky;left:'+(wide?'72':ph?'40':'56')+'px;z-index:8;background:'+slotBg2+';border-right:2px solid #eee;border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';text-align:center;vertical-align:middle;padding:4px 2px;width:'+(wide?'52':ph?'32':'44')+'px;min-width:'+(wide?'52':ph?'32':'44')+'px;">'+slotBadge(slot, wide?18:ph?14:16)+'</td>';
 
       storeNames.forEach(name => {
         const st = Object.values(STORES).find(x=>x.name===name);
