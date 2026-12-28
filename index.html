@@ -215,7 +215,7 @@ header{left:0 !important;}
 .td-none{font-size:16px;margin-top:0;}
 }
 .my-circ{width:24px;height:24px;font-size:14px;}.my-sn{font-size:17px;white-space:nowrap;}.sn-short{display:none;}
-@media (max-width:480px){.my-circ{width:17px;height:17px;font-size:11px;border-width:1.3px !important;}.my-sn{font-size:13px;letter-spacing:-0.5px;}.my-grid{column-gap:1px !important;}.my-dh{height:26px;}.my-hol{font-size:9px !important;}.cal-grid-my{gap:0;}.my-cell{min-height:0 !important;padding:3px 0 4px !important;}.my-grid{row-gap:2px !important;column-gap:2px !important;margin-top:2px !important;}.my-spec{margin:0 2px 6px !important;font-size:16px !important;}.my-spec b{font-size:19px !important;}}
+@media (max-width:480px){.my-circ{width:17px;height:17px;font-size:11px;border-width:1.3px !important;}.my-sn{font-size:13px;letter-spacing:-0.5px;}.my-grid{column-gap:1px !important;}.my-dh{height:26px;}.my-hol{font-size:9px !important;}.cal-grid-my{gap:0;}.my-cell{min-height:0 !important;padding:5px 0 7px !important;}.my-grid{row-gap:3px !important;column-gap:2px !important;margin-top:2px !important;}.my-spec{margin:0 2px 6px !important;font-size:16px !important;}.my-spec b{font-size:19px !important;}}
 .wk-grid{display:none !important;}
 .pgrid4{grid-template-columns:repeat(2,max-content);}
 .pgrid4t{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;}
@@ -2189,7 +2189,7 @@ function renderWeek() {
       color:${isTd?'#fff':(isRed||isSat)?'#cc3333':'var(--text2)'};
       border-bottom:2px solid ${isTd?'var(--accent)':'var(--border)'};">
       <div>${d.getMonth()+1}/${d.getDate()}</div>
-      <div style="font-size:14px;font-weight:400;">${WD[d.getDay()]}</div>${holiday?`<div style="font-size:13px;font-weight:400;line-height:1.3;">${holiday}</div>`:''}
+      <div style="font-size:14px;font-weight:400;">${WD[d.getDay()]}</div>
     </th>`;
   }).join('');
 
@@ -2307,7 +2307,7 @@ function buildMonthCompact(store, dts) {
     r += '<td style="background:' + bg + ';' + fr('l') + 'text-align:center;padding:8px 2px;border-bottom:1px solid #e5e8ec;vertical-align:middle;">'
       + '<div style="font-size:18px;font-weight:700;color:' + dc + ';">' + m + '/' + d + '</div>'
       + '<div style="font-size:13px;color:' + dc + ';">' + WDN[wd] + '</div>'
-      + (hol ? '<div style="font-size:12px;color:#cc3333;line-height:1.3;">' + hol + '</div>' : '') + '</td>';
+      + '</td>';
     for (let sli = 0; sli < 3; sli++) {
       const people = dd ? emps.filter(e => {
         const sc = dd.shifts[e.id] || '休';
@@ -2380,7 +2380,6 @@ function buildMonthTable(editable, onlyStore) {
         row += '<td rowspan="3" style="position:sticky;left:0;z-index:9;background:'+dateBg+';border-right:1px solid #eee;border-bottom:'+dayBorder+';padding:4px 2px;white-space:nowrap;vertical-align:middle;width:'+(wide?'72':ph?'40':'56')+'px;min-width:'+(wide?'72':ph?'40':'56')+'px;max-width:'+(wide?'72':ph?'40':'56')+'px;text-align:center;">'
           + '<div style="font-size:'+(big?'17':wide?'18':ph?'12':'14')+'px;font-weight:700;color:'+dateColor+';line-height:1.4;">'+m+'/'+d+'</div>'
           + '<div style="font-size:'+(big?'15':wide?'14':'12')+'px;color:'+dateWdColor+';">'+WD[wd]+'</div>'
-          + (holiday ? '<div style="font-size:9px;color:#cc3333;">'+holiday+'</div>' : '')
           + '</td>';
       }
 
@@ -3293,8 +3292,7 @@ function renderMy() {
     }
 
     // 國定假日名稱
-    const holidayHtml = holiday
-      ? `<span class="my-hol" style="font-size:11px;color:#cc3333;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;">${holiday}</span>` : '';
+    const holidayHtml = '';  // 國定假日僅標紅，不顯示名稱
 
     // 班別內容
     let shiftHtml = '';
@@ -3319,7 +3317,7 @@ function renderMy() {
     const cellBorder = isToday ? '3px solid #1a1a1a' : '1px solid #dfe3e8';
     const cellBg = '#fff';
 
-    return `<div style="background:${cellBg};border-right:1px solid #e5e8ec;border-bottom:1px solid #e5e8ec;${isToday ? 'box-shadow:inset 0 0 0 3px #1a1a1a;' : ''}
+    return `<div style="background:${cellBg};border-right:1px solid #e5e8ec;border-bottom:1px solid #e5e8ec;${isToday ? 'box-shadow:inset 0 0 0 1.5px #1a1a1a;' : ''}
       min-height:84px;padding:6px 1px 6px;box-sizing:border-box;text-align:center;" class="my-cell">
       <div class="my-dh" style="display:flex;align-items:center;justify-content:center;gap:3px;height:26px;overflow:hidden;">${dateHtml}${holidayHtml}</div>
       ${shiftHtml}
@@ -4255,7 +4253,7 @@ function renderLeave() {
     else if(isFrom||isTo){bg='var(--accent)';brd='2px solid var(--accent)';col='#fff';}
     else if(inRange){bg='#ddeeff';brd='1px solid #aaccee';}
     var clickAttr=isPast?'':'onclick="window._leavePickDate(this.dataset.key);" data-key="'+key+'"';
-    return '<div '+clickAttr+' style="padding:6px 2px;text-align:center;border-radius:7px;cursor:'+(isPast?'default':'pointer')+';background:'+bg+';border:'+brd+';color:'+col+';">'+'<div style="font-size:13px;font-weight:600;">'+d+'</div>'+(hol&&!isPast?'<div style="font-size:8px;line-height:1.2;overflow:hidden;">'+hol+'</div>':'')+'</div>';
+    return '<div '+clickAttr+' style="padding:6px 2px;text-align:center;border-radius:7px;cursor:'+(isPast?'default':'pointer')+';background:'+bg+';border:'+brd+';color:'+col+';">'+'<div style="font-size:13px;font-weight:600;">'+d+'</div>'+'</div>';
   }).join('');
   var selDays=!dateFrom?0:(!dateTo||dateTo===dateFrom)?1:Math.round((new Date(dateTo)-new Date(dateFrom))/86400000)+1;
 
