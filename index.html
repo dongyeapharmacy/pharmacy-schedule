@@ -2664,10 +2664,20 @@ function emptySlotBanner() {
     const wd = WDN[new Date(S.year, S.month - 1, d).getDay()];
     return `<span style="display:inline-block;background:#fff;border:1px solid #f0a0a0;border-radius:8px;padding:3px 9px;margin:3px 4px 0 0;font-size:14px;"><b>${S.month}/${d}（${wd}）</b> ${byDay[d].join('、')}</span>`;
   }).join('');
-  return `<div style="background:#fff5f5;border:1.5px solid #f0a0a0;color:#aa2222;border-radius:10px;padding:10px 14px;margin-bottom:12px;">
-    <div style="font-size:15px;font-weight:800;">⚠ 人力檢查：共 ${list.length} 個時段沒有任何員工</div>
-    <div style="margin-top:4px;">${items}</div>
+  const open = !!S._emptyOpen;
+  return `<div style="background:#fff5f5;border:1.5px solid #f0a0a0;color:#aa2222;border-radius:10px;margin-bottom:12px;">
+    <div onclick="toggleEmptyBanner()" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;cursor:pointer;font-size:15px;font-weight:800;">
+      <span>⚠ 人力檢查：共 ${list.length} 個時段沒有任何員工（${Object.keys(byDay).length} 天）</span>
+      <span style="font-size:14px;white-space:nowrap;">${open ? '▲ 收合' : '▼ 展開'}</span>
+    </div>
+    <div style="display:${open ? 'block' : 'none'};padding:0 14px 10px;">${items}</div>
   </div>`;
+}
+function toggleEmptyBanner() {
+  S._emptyOpen = !S._emptyOpen;
+  const y = window.scrollY;
+  renderCur();
+  window.scrollTo(0, y);
 }
 
 function renderScheduleEdit() {
