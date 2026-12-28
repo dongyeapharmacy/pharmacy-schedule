@@ -1081,8 +1081,9 @@ async function loadScheduleFromGSheet(year, month) {
       const emps = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, year, month); });
       let _days = cleanData(data.days); S.unpublished = false;
       if (viewsPublishedOnly()) { const _r = await resolvePublishedDays(year, month, data.days); _days = _r.days; S.unpublished = _r.unpub; }
-      S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days, role: S.role, unpub: !!S.unpublished };
+      S.data = { year: year, month: month, employees: emps.length ? emps : getDemoEmps(), days: _days, role: _cacheRole(), unpub: !!S.unpublished };
       try { localStorage.setItem('scheduleData_'+year+'_'+month, JSON.stringify(S.data)); } catch(e) {}
+      S._base = { key: year + '-' + month, map: _snapBase(data.days) };
       if (S.isDemo) { S.isDemo = false; setSyncStatus('ok', '已連線'); }
       return true;
     }
@@ -1093,7 +1094,8 @@ async function loadScheduleFromGSheet(year, month) {
       let _days2 = Array.from({length: dim}, function(_, i) { return { date: i + 1, weekday: WD[new Date(year, month - 1, i + 1).getDay()], shifts: Object.fromEntries(emps2.map(function(e){ return [e.id, '休']; })) }; });
       S.unpublished = false;
       if (viewsPublishedOnly()) { const _r2 = await resolvePublishedDays(year, month, _days2); _days2 = _r2.days; S.unpublished = _r2.unpub; }
-      S.data = { year: year, month: month, employees: emps2.length ? emps2 : getDemoEmps(), days: _days2, role: S.role, unpub: !!S.unpublished, blank: true };
+      S.data = { year: year, month: month, employees: emps2.length ? emps2 : getDemoEmps(), days: _days2, role: _cacheRole(), unpub: !!S.unpublished, blank: true };
+      S._base = { key: year + '-' + month, map: _snapBase(_days2) };
       if (S.isDemo) { S.isDemo = false; setSyncStatus('ok', '已連線'); }
       return true;
     }
@@ -1163,15 +1165,47 @@ async function _viewLoadMonth(y, m) {
   return null;
 }
 
+// 記錄「最後一次與 Google Sheet 同步時」的班表內容，供多人同時排班時合併（只覆寫自己改過的格子）
+function _snapBase(days) {
+  const m = {};
+  (days || []).forEach(function(d) { Object.keys(d.shifts || {}).forEach(function(id) { m[d.date + '|' + id] = d.shifts[id]; }); });
+  return m;
+}
 async function saveScheduleToGSheet() {
   if (!S.data) return;
   setSyncStatus('syncing', '儲存中...');
+  const y = S.year, mo = S.month;
   try {
-    await gasPost('saveSchedule', { year: S.year, month: S.month, days: S.data.days });
+    // 儲存前先讀取雲端最新版：別人（如另一位排班者）在這段期間改的格子予以保留，只套用本人修改的格子
+    if (canEditSched() && S._base && S._base.key === y + '-' + mo && !S.isDemo) {
+      try {
+        for (const k in _gasMemo) delete _gasMemo[k];
+        const remote = await gasGet('getSchedule', { year: y, month: mo });
+        if (remote && remote.days && S.year === y && S.month === mo) {
+          const rd = cleanData(remote.days), rmap = {};
+          rd.forEach(function(d) { rmap[d.date] = d; });
+          let kept = 0;
+          S.data.days.forEach(function(d) {
+            const r = rmap[d.date]; if (!r) return;
+            const ids = new Set(Object.keys(d.shifts || {}).concat(Object.keys(r.shifts || {})));
+            ids.forEach(function(id) {
+              const L = (d.shifts || {})[id], B = S._base.map[d.date + '|' + id], R = (r.shifts || {})[id];
+              if (L === B && R !== undefined && R !== L) { d.shifts[id] = R; kept++; }   // 本人沒改，採用雲端最新
+            });
+          });
+          if (kept) { try { showToast('已合併其他人剛修改的 ' + kept + ' 個格子', ''); renderCur(); } catch (e) {} }
+        }
+      } catch (e) {}
+    }
+    await gasPost('saveSchedule', { year: y, month: mo, days: S.data.days });
+    S._base = { key: y + '-' + mo, map: _snapBase(S.data.days) };
     setSyncStatus('online', '已儲存');
     setTimeout(function(){ setSyncStatus('online', '已連線 Google Sheet'); }, 2000);
   } catch(e) {
-    setSyncStatus('offline', '儲存失敗，資料保留本機');
+    setSyncStatus('offline', '儲存失敗');
+    // 以 Google Sheet 為唯一版本：儲存失敗時不保留本機自己的版本，重新讀取雲端內容，請使用者重新修改
+    try { showToast('⚠ 儲存失敗，此次修改未生效，已還原為雲端最新版，請檢查網路後重新修改', 'err'); } catch (e2) {}
+    try { await _syncEditorView(true); } catch (e3) {}
   }
 }
 
@@ -1408,7 +1442,7 @@ async function enterApp() {
   let _fast = false;
   try {
     const _c = JSON.parse(localStorage.getItem('scheduleData_' + S.year + '_' + S.month) || 'null');
-    if (_c && _c.days && _c.role === S.role && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { S.data = _c; S.unpublished = !!_c.unpub; _fast = true; }
+    if (_c && _c.days && _c.role === _cacheRole() && window.DYNAMIC_EMPS && window.DYNAMIC_EMPS.length) { S.data = _c; S.unpublished = !!_c.unpub; _fast = true; }
   } catch (e) {}
   try { const _au = JSON.parse(localStorage.getItem('annualUseCache') || 'null'); if (_au && typeof _au === 'object') S.annualUse = _au; } catch (e) {}
   if (!_fast) {
@@ -1491,6 +1525,10 @@ async function _bgRefreshAfterEnter() {
 }
 
 // 是否為「員工本人」身分（含具管理權限的員工如 002；不含 admin 帳號）
+// 可編輯班表：管理者，或被授與「排班作業」權限的員工（如 009）
+function canEditSched() { return S.role === 'admin' || !!(window.STAFF_ROLES && window.STAFF_ROLES[S.staffId] && window.STAFF_ROLES[S.staffId].canSchedit); }
+// 本機班表暫存的身分標記：一般員工（只看發布版）與可排班者（看草稿）分開，避免互相沿用
+function _cacheRole() { return S.role === 'staff' && !viewsPublishedOnly() ? 'staff-draft' : S.role; }
 function isSelfEmp() { return !!S.staffId && S.staffId !== 'admin'; }
 
 function showForceChangePw() {
@@ -1839,7 +1877,7 @@ function sw(tab) {
 function updateClearBtn() {
   const btn = document.getElementById('clear-btn-area');
   if (!btn) return;
-  if (S.role === 'admin' && S.curTab === 'month') {
+  if (false) {   // 已移除「清除本月」按鈕（防呆）
     btn.style.display = 'block';
     btn.innerHTML = '<button onclick="clearMonthData()" style="padding:8px 16px;background:#fff8f5;border:1.5px solid #ffb8a0;border-radius:8px;color:#cc4400;font-size:14px;font-weight:600;cursor:pointer;font-family:inherit;">🗑 清除本月全部排班</button>';
   } else {
@@ -1863,7 +1901,7 @@ function renderCur() {
       {id:'week',  label:'週班表'},
       {id:'month', label:'月班表'},
     ];
-    if (!isAdmin) {   // 員工不提供月班表（我的班表已含整月日曆）
+    if (!isAdmin && !canEditSched()) {   // 一般員工不提供月班表；有排班權限者（如 009）可檢視（我的班表已含整月日曆）
       const _mi = views.findIndex(v => v.id === 'month'); if (_mi >= 0) views.splice(_mi, 1);
       if (S.curTab === 'month') S.curTab = S.staffId ? 'my' : 'today';
     }
@@ -1920,6 +1958,42 @@ setInterval(function() {
     }
   } catch (e) {}
 }, 60000);
+
+
+// ══════════════════════════════════════════
+//  以 Google Sheet 為唯一版本：有權限排班者（admin／002／009／001）的畫面定時與雲端同步
+//  別人修改後，本機畫面會自動更新；編輯視窗開啟中、儲存中不更新，避免打斷操作
+// ══════════════════════════════════════════
+let _edSyncBusy = false;
+function _anyEditModalOpen() {
+  const hid = function(id) { const e = document.getElementById(id); return !e || e.classList.contains('hidden') || e.style.display === 'none' || getComputedStyle(e).display === 'none'; };
+  return !(hid('edit-mo') && hid('confirm-mo') && hid('mo-month-edit') && hid('mo-import'));
+}
+async function _syncEditorView(force) {
+  if (_edSyncBusy || !S.role || S.isDemo || !S.data) return;
+  if (!force && (_anyEditModalOpen() || document.hidden)) return;
+  if (!(S.role === 'admin' || canEditSched())) return;
+  _edSyncBusy = true;
+  const y = S.year, m = S.month;
+  try {
+    const before = JSON.stringify(S.data.days);
+    for (const k in _gasMemo) delete _gasMemo[k];
+    const ok = await loadScheduleFromGSheet(y, m);
+    if (ok && S.year === y && S.month === m && JSON.stringify(S.data.days) !== before) {
+      if (S.data.employees) S.data.employees = S.data.employees.filter(function(e) { return empActiveInMonth(e, y, m); });
+      if (force || !_anyEditModalOpen()) {
+        const wrap = document.getElementById('emp-body-wrap'), sx = wrap ? wrap.scrollLeft : 0, sy = wrap ? wrap.scrollTop : 0, wy = window.scrollY;
+        renderCur();
+        const w2 = document.getElementById('emp-body-wrap'); if (w2) { w2.scrollLeft = sx; w2.scrollTop = sy; }
+        window.scrollTo(0, wy);
+        if (!force) { try { showToast('班表已更新為最新版本', ''); } catch (e) {} }
+      }
+    }
+  } catch (e) {}
+  _edSyncBusy = false;
+}
+setInterval(function() { try { _syncEditorView(false); } catch (e) {} }, 30000);
+document.addEventListener('visibilitychange', function() { if (!document.hidden) { try { _syncEditorView(false); } catch (e) {} } });
 
 function renderToday() {
   const now = new Date();
@@ -2329,7 +2403,7 @@ function buildMonthTable(editable, onlyStore) {
         }).join('');
         if (people.length === 4) cellContent = '<div class="pgrid4t">' + cellContent + '</div>';
 
-        const canEdit = editable && (!isPastDate || S.role === 'admin');
+        const canEdit = editable && (!isPastDate || canEditSched());
         const editAttr = canEdit ? 'data-edit="1" data-d="'+d+'" data-store="'+name+'" data-slot="'+slot+'" data-sli="'+sli+'"' : '';
         row += '<td '+editAttr+' style="background:'+storeBg2+';border-bottom:'+(isLast?dayBorder:'1px solid #eee')+';border-right:1px solid #eee;padding:'+(big?'8px 6px':wide?'7px 4px':ph?'3px 2px':'3px 4px')+';text-align:center;vertical-align:middle;min-width:'+(wide?'0':ph?'52px':'72px')+';'+(canEdit?'cursor:pointer;':'')+'">'
           + cellContent + '</td>';
@@ -2625,7 +2699,6 @@ function renderScheduleEdit() {
       <div style="display:inline-flex;gap:2px;padding:3px;background:#eef1f5;border-radius:12px;">${_seg('store','依店別排')}${_seg('emp','依員工排')}</div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <div class="nbtn" onclick="openImport()" style="color:#0a7a63;border-color:#8fd0c0;background:#eafaf5;font-weight:700;padding:9px 14px;">📥 匯入班表</div>
-        <div class="nbtn" onclick="clearMonthData()" style="color:#cc4400;border-color:#ffd0bd;background:#fff;padding:9px 14px;">🗑 清除本月</div>
         ${_pubBtn}
       </div>
     </div>
@@ -3017,7 +3090,7 @@ async function loadMonthData() {
   // 本機已有該月資料（同身分）：先立刻顯示，再於背景取得最新
   let c = null;
   try { c = JSON.parse(localStorage.getItem('scheduleData_' + y + '_' + m) || 'null'); } catch (e) {}
-  const hasCache = !!(c && c.days && c.role === S.role);
+  const hasCache = !!(c && c.days && c.role === _cacheRole());
   if (hasCache) {
     S.data = c; S.unpublished = !!c.unpub;
     renderCur();
@@ -3051,7 +3124,7 @@ function _prefetchNeighbors(y, m) {
           if (!d || !d.days || (S.year === ym[0] && S.month === ym[1])) return;
           var emps = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, ym[0], ym[1]); });
           if (viewsPublishedOnly()) return;   // 員工需依發布版本，由實際切換時處理
-          try { localStorage.setItem('scheduleData_' + ym[0] + '_' + ym[1], JSON.stringify({ year: ym[0], month: ym[1], employees: emps, days: cleanData(d.days), role: S.role, unpub: false })); } catch (e) {}
+          try { localStorage.setItem('scheduleData_' + ym[0] + '_' + ym[1], JSON.stringify({ year: ym[0], month: ym[1], employees: emps, days: cleanData(d.days), role: _cacheRole(), unpub: false })); } catch (e) {}
         }).catch(function() {});
       } catch (e) {}
     });
@@ -3694,7 +3767,7 @@ function closeHistModal() { document.getElementById('hist-mo').classList.add('hi
 //  Step 3: doSave   → write
 // ══════════════════════════════════════════
 function openEdit(empId, empName, date, current) {
-  if (S.role !== 'admin') return;
+  if (!canEditSched()) return;
   S.editTarget = { empId, empName, date, current };
   S.editNewShift = null;
   S.editLeave = '';
@@ -3868,7 +3941,7 @@ function closeEdit() {
 
 // ── 月班表格點擊編輯 ──
 function openMonthEdit(date, storeName, slotLabel, slotIdx) {
-  if (S.role !== 'admin') return;
+  if (!canEditSched()) return;
   const emps = (S.data?.employees || []).slice()
     .sort((a,b) => a.id.localeCompare(b.id, undefined, {numeric:true}));
   const days = S.data?.days || [];
