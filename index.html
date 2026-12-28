@@ -1091,7 +1091,7 @@ async function loadScheduleFromGSheet(year, month) {
       // 已連線但該月份尚無班表（例如新的 Google Sheet）：顯示空白月份，不套用示範資料
       const emps2 = (window.DYNAMIC_EMPS || []).filter(function(e){ return empActiveInMonth(e, year, month); });
       const dim = new Date(year, month, 0).getDate();
-      let _days2 = Array.from({length: dim}, function(_, i) { return { date: i + 1, weekday: WD[new Date(year, month - 1, i + 1).getDay()], shifts: Object.fromEntries(emps2.map(function(e){ return [e.id, '休']; })) }; });
+      let _days2 = Array.from({length: dim}, function(_, i) { return { date: i + 1, weekday: WD[new Date(year, month - 1, i + 1).getDay()], shifts: Object.fromEntries(emps2.map(function(e){ return [e.id, '']; })) }; });
       S.unpublished = false;
       if (viewsPublishedOnly()) { const _r2 = await resolvePublishedDays(year, month, _days2); _days2 = _r2.days; S.unpublished = _r2.unpub; }
       S.data = { year: year, month: month, employees: emps2.length ? emps2 : getDemoEmps(), days: _days2, role: _cacheRole(), unpub: !!S.unpublished, blank: true };
@@ -2517,7 +2517,8 @@ function buildEmpTable() {
         }).join('');
       } else {
         const lbl = (code==='休'||code==='—') ? '休' : code;
-        inner = '<div style="font-size:20px;font-weight:700;color:#8a9099;background:#f4f5f7;border-radius:8px;margin:3px 4px;padding:26px 0;">'+lbl+'</div>';
+        const _rawc = dd ? dd.shifts[emp.id] : '';
+        inner = !_rawc ? '' : '<div style="font-size:20px;font-weight:700;color:#8a9099;background:#f4f5f7;border-radius:8px;margin:3px 4px;padding:26px 0;">'+lbl+'</div>';
       }
       body += '<td onclick="empCellClick(\''+emp.id+'\','+d+')" style="cursor:pointer;text-align:center;padding:2px;border-bottom:2px solid #d5d9de;border-right:1px solid #eceef1;background:#fff;">'+inner+'</td>';
     }
@@ -3273,7 +3274,9 @@ function renderMy() {
     const dt  = new Date(y, m-1, d);
     const wd  = dt.getDay();
     const dayData = days.find(x => x.date === d);
-    const s   = dayData?.shifts?.[id] || '休';
+    const _raw = dayData?.shifts?.[id];
+    const _unset = !_raw;   // 尚未排班：留白，不顯示「休」
+    const s   = _raw || '休';
     const isToday = d===tnow.getDate()&&m===tnow.getMonth()+1&&y===tnow.getFullYear();
     const isSun = wd === 0;
     const isSat = wd === 6;
@@ -3310,6 +3313,8 @@ function renderMy() {
             : '<span class="my-circ" style="display:inline-flex;align-items:center;justify-content:center;border:1.5px dashed #c9ced6;border-radius:50%;font-weight:600;color:#c9ced6;line-height:1;">' + ['早','午','晚'][i] + '</span>'
               + '<span class="my-sn" style="color:#c9ced6;font-weight:600;">—</span>').join('') + '</div>';
       }
+    } else if (_unset) {
+      shiftHtml = '';
     } else {
       shiftHtml = `<div style="margin-top:8px;text-align:center;font-size:17px;font-weight:700;color:${empWorksOn(emp, y, m, d) ? '#d32f2f' : '#888'};">${empWorksOn(emp, y, m, d) ? '休' : '—'}</div>`;
     }
