@@ -63,7 +63,7 @@ html,body{
   background:radial-gradient(circle, rgba(255,200,87,0.2) 0%, transparent 70%);
   pointer-events:none;
 }
-.login-logo{font-family:'Noto Serif TC',serif;font-size:26px;font-weight:700;color:#0a7a63;margin-bottom:3px;text-align:center;letter-spacing:0.04em;}
+.login-logo{font-family:'Noto Sans TC',sans-serif;font-size:26px;font-weight:700;color:#0a7a63;margin-bottom:3px;text-align:center;letter-spacing:0.04em;}
 .login-tagline{font-size:10px;color:#7a9aaa;letter-spacing:0.28em;margin-bottom:28px;text-align:center;}
 .login-box{width:100%;max-width:340px;position:relative;z-index:1;}
 .login-card{background:rgba(255,255,255,0.9);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,255,255,0.95);border-radius:22px;padding:36px 32px;box-shadow:0 16px 48px rgba(0,60,120,0.10),0 2px 8px rgba(0,0,0,0.06);}
@@ -108,7 +108,7 @@ header{
   display:flex;align-items:center;gap:10px;
   box-shadow:0 1px 0 var(--border),var(--shadow-sm);
 }
-.hlogo{white-space:nowrap;font-family:'Noto Serif TC',serif;font-size:17px;font-weight:700;
+.hlogo{white-space:nowrap;font-family:'Noto Sans TC',sans-serif;font-size:17px;font-weight:700;
   background:linear-gradient(135deg,#2c6aa0,#3d7a5a);
   -webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text;}
 .hsep{flex:1;}
@@ -1870,7 +1870,12 @@ function sw(tab) {
   if (tab === 'month') { setTimeout(syncMonthColWidths, 30); }
   // 切換到本週時，重置偏移量確保顯示當前週
   if (tab === 'week') { S.weekOff = 0; }
+  // 在「我的班表」翻到其他月份後，切到今日／週班表／月班表時，一律回到本月，避免顯示空白
+  var _prevTab = S.curTab, _nd = new Date();
+  var _needNow = (S.year !== _nd.getFullYear() || S.month !== _nd.getMonth() + 1) &&
+                 (tab === 'today' || tab === 'week' || (tab === 'month' && _prevTab === 'my'));
   S.curTab = tab;
+  if (_needNow) { _moveMonth(0); }
   document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
   const activeTab = document.getElementById('tab-'+tab);
   if (activeTab) activeTab.classList.add('active');
@@ -2000,7 +2005,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 // ══════════════════════════════════════════
 //  版本更新檢查（手機桌面捷徑無法下拉重整時使用）
 // ══════════════════════════════════════════
-const APP_VER = '2026-12-28-b';
+const APP_VER = '2026-12-29-c';
 var _updChecked = 0;
 function hardReload() {
   try { if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }); } catch (e) {}
@@ -2030,6 +2035,59 @@ async function checkAppUpdate(manual) {
     else if (manual) showToast('已是最新版本', 'ok');
   } catch (e) { if (manual) showToast('無法檢查更新，請確認網路', 'err'); }
 }
+
+// ── 下拉重新整理（桌面捷徑／獨立視窗模式專用；一般瀏覽器本來就有） ──
+(function() {
+  var standalone = (window.navigator && window.navigator.standalone) ||
+                   (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+  if (!standalone && location.search.indexOf('ptr=1') < 0) return;
+  var startY = 0, dy = 0, active = false, bar = null, TH = 90;
+  function mkBar() {
+    bar = document.createElement('div');
+    bar.id = 'ptr-bar';
+    bar.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:9998;height:0;overflow:hidden;background:#e8f1f8;color:#1f5f99;font-size:17px;font-weight:800;text-align:center;line-height:48px;transition:height .15s;pointer-events:none;';
+    document.body.appendChild(bar);
+  }
+  function modalOpen() {
+    var ms = document.querySelectorAll('.mo');
+    for (var i = 0; i < ms.length; i++) { if (getComputedStyle(ms[i]).display !== 'none') return true; }
+    return false;
+  }
+  function inScrolled(el) {
+    while (el && el !== document.body) {
+      if (el.scrollTop > 0) return true;
+      el = el.parentElement;
+    }
+    return false;
+  }
+  document.addEventListener('touchstart', function(e) {
+    active = false; dy = 0;
+    if (e.touches.length !== 1) return;
+    if ((window.scrollY || document.documentElement.scrollTop) > 0) return;
+    if (modalOpen() || inScrolled(e.target)) return;
+    var t = e.target;
+    if (t && t.closest && t.closest('input,textarea,select,.mo')) return;
+    startY = e.touches[0].clientY; active = true;
+  }, { passive: true });
+  document.addEventListener('touchmove', function(e) {
+    if (!active) return;
+    dy = e.touches[0].clientY - startY;
+    if (dy <= 0) { if (bar) bar.style.height = '0'; return; }
+    if ((window.scrollY || document.documentElement.scrollTop) > 0) { active = false; return; }
+    if (!bar) mkBar();
+    bar.style.height = Math.min(dy * 0.5, 56) + 'px';
+    bar.textContent = dy >= TH ? '↑ 放開即重新整理' : '↓ 下拉重新整理';
+  }, { passive: true });
+  document.addEventListener('touchend', function() {
+    if (!active) return;
+    active = false;
+    if (dy >= TH) {
+      if (bar) { bar.style.height = '48px'; bar.textContent = '🔄 重新整理中…'; }
+      hardReload();
+    } else if (bar) { bar.style.height = '0'; }
+    dy = 0;
+  }, { passive: true });
+})();
 setTimeout(function() { checkAppUpdate(false); }, 4000);
 setInterval(function() { checkAppUpdate(false); }, 300000);
 
@@ -2093,11 +2151,12 @@ function renderToday() {
   if (S.staffId && today) {
     const me = emps.find(e => e.id === S.staffId);
     if (me && empWorksOn(me, y, m, d)) {
-      const code = today.shifts[me.id] || '休';
+      const _rawT = today.shifts[me.id];
+      const code = _rawT || '休';
       const p = isOff(code) ? null : parseSlots(code);
       let txt, bg = '#f5f7fa', bd = '#cfd6dd';
       if (!p) {
-        txt = '<div style="font-size:28px;font-weight:900;color:#1a1a1a;margin-top:4px;">' + ((code === '休' || code === '—') ? '今天休假' : '今天' + code) + '</div>';
+        txt = '<div style="font-size:28px;font-weight:900;color:#1a1a1a;margin-top:4px;">' + (!_rawT ? '今天尚未排班' : (code === '休' || code === '—') ? '今天休假' : '今天' + code) + '</div>';
       } else {
         txt = '<div style="display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center;">' + [p.s1, p.s2, p.s3].map((n, i) => n
           ? '<div style="display:flex;align-items:center;gap:10px;"><span style="display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border:2px solid #333;border-radius:50%;font-size:22px;font-weight:700;color:#222;line-height:1;">' + SLOTS[i] + '</span><span style="font-size:28px;font-weight:700;color:#1a1a1a;">' + n + '</span></div>' : '').join('') + '</div>';
@@ -2123,9 +2182,10 @@ function renderToday() {
       let txt, col = '#111';
       if (!dayRec || (meE && !empWorksOn(meE, yy, mm, dd2))) { txt = '尚未排班'; col = '#777'; }
       else {
-        const code = dayRec.shifts[S.staffId] || '休';
+        const _rawN = dayRec.shifts[S.staffId];
+        const code = _rawN || '休';
         const pp = isOff(code) ? null : parseSlots(code);
-        if (!pp) { txt = (code === '休' || code === '—') ? '休假' : code; col = '#555'; }
+        if (!pp) { txt = !_rawN ? '尚未排班' : (code === '休' || code === '—') ? '休假' : code; col = !_rawN ? '#777' : '#555'; }
         else {
           const bs = {};
           [pp.s1, pp.s2, pp.s3].forEach((n, i) => { if (n) (bs[n] = bs[n] || []).push(SLOTS[i]); });
