@@ -2028,7 +2028,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 // ══════════════════════════════════════════
 //  版本更新檢查（手機桌面捷徑無法下拉重整時使用）
 // ══════════════════════════════════════════
-const APP_VER = '2026-12-29-h';
+const APP_VER = '2026-12-29-m';
 var _updChecked = 0;
 function hardReload() {
   try { if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }); } catch (e) {}
@@ -2602,6 +2602,11 @@ function buildEmpTable() {
   const WD = ['日','一','二','三','四','五','六'];
   const todayStr = new Date().toDateString();
   const stOf = n => Object.values(STORES).find(x => x.name === n);
+  const SLN = ['早','午','晚'];
+  // 某日某診所的門診時段（含臨時休診判斷）
+  const clinicOn = (d, wd) => (window.CLINICS || []).map(c => ({ c: c, sl: getClinicSessions(c, wd, y, m, d) })).filter(x => x.sl.length);
+  // 某日某店某時段是否有合作診所門診
+  const clinicAt = (d, wd, storeName, i) => clinicOn(d, wd).some(x => clinicStores(x.c).indexOf(storeName) >= 0 && x.sl.indexOf(SLN[i]) >= 0);
   const th = 'position:sticky;top:0;z-index:10;background:#fff;border-bottom:2px solid var(--border);';
   let h = '<tr><th style="'+th+'left:0;z-index:12;min-width:130px;font-size:17px;padding:8px;text-align:left;">員工</th>';
   for (let d = 1; d <= dim; d++) {
@@ -2609,7 +2614,21 @@ function buildEmpTable() {
     const red = wd===0 || wd===6 || !!hol;
     const isT = dt.toDateString() === todayStr;
     h += '<th style="'+th+'min-width:104px;text-align:center;padding:6px 2px;background:#fff;color:'+(red?'#cc3333':'#333')+';'+(isT?'box-shadow:inset 0 -4px 0 #111;':'')+'">'
-       + '<div style="font-size:20px;font-weight:700;">'+d+'</div><div style="font-size:15px;font-weight:400;">'+WD[wd]+'</div></th>';
+       + '<div style="font-size:20px;font-weight:700;">'+d+'</div><div style="font-size:15px;font-weight:400;">'+WD[wd]+'</div>'
+       + (function() {
+           const on = clinicOn(d, wd);
+           if (!on.length) return '<div style="height:30px;"></div>';
+           return '<div style="display:flex;justify-content:center;gap:8px;margin-top:4px;">' + SLN.map(function(sn) {
+             const cs = on.filter(function(x) { return x.sl.indexOf(sn) >= 0; });
+             const dots = cs.map(function(x) { return '<span style="font-size:10px;font-weight:700;color:#5f6b76;line-height:10px;">'+clinicAbbr(x.c)+'</span>'; }).join('');
+             const lit = cs.length > 0;
+             return '<div style="display:flex;flex-direction:column;align-items:center;gap:2px;width:26px;">'
+               + '<span style="width:24px;height:24px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;box-sizing:border-box;'
+               + (lit ? 'background:#3d4852;color:#fff;border:1.5px solid #3d4852;' : 'background:#fff;color:#c4c9cf;border:1.5px dashed #dfe3e7;') + '">' + sn + '</span>'
+               + '<span style="display:flex;gap:1px;height:11px;">' + dots + '</span></div>';
+           }).join('') + '</div>';
+         })()
+       + '</th>';
   }
   h += '</tr>';
   let body = '';
@@ -2635,7 +2654,9 @@ function buildEmpTable() {
           const cc = st ? st.color : '#9aa1a9';
           return '<div style="display:flex;align-items:center;gap:6px;height:30px;margin:3px 4px;padding:0 6px;border-radius:8px;box-sizing:border-box;font-size:16px;font-weight:700;white-space:nowrap;'
             + (st ? 'background:'+st.bg+';color:#1a1a1a;border:1.5px solid '+st.border+';' : 'background:#f4f5f7;color:#8a9099;border:1.5px solid #e6e8eb;font-weight:600;')
-            + '"><span style="flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1.5px solid '+cc+';color:'+(st?'#333':'#8a9099')+';font-size:13px;font-weight:700;line-height:1;">'+sn+'</span><span>'+(st?n:'休')+'</span></div>';
+            + '"><span style="flex:none;display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#fff;border:1.5px solid '+cc+';color:'+(st?'#333':'#8a9099')+';font-size:13px;font-weight:700;line-height:1;">'+sn+'</span><span>'+(st?n:'休')+'</span>'
+            + (st && clinicAt(d, wd, n, i) ? '<span title="該時段有合作診所門診" style="margin-left:auto;flex:none;font-size:12px;font-weight:800;color:#fff;background:#3d4852;border-radius:5px;padding:0 4px;line-height:16px;">診</span>' : '')
+            + '</div>';
         }).join('');
       } else {
         const lbl = (code==='休'||code==='—') ? '休' : code;
@@ -2763,44 +2784,6 @@ function applyImport() {
   renderCur();
 }
 
-// 人力檢查：找出「某間店某個時段一個員工都沒有」的情況（各店每日早、午、晚皆須有人）
-function findEmptySlots() {
-  const days = S.data?.days || [], emps = S.data?.employees || [];
-  const stores = (typeof getActiveStoreNames === 'function' && getActiveStoreNames().length) ? getActiveStoreNames() : ['河南','逢甲','大雅'];
-  const SL = ['早','午','晚'], out = [];
-  days.slice().sort((a,b) => a.date - b.date).forEach(dd => {
-    stores.forEach(st => SL.forEach((sl, i) => {
-      if (getStaffInSlot(dd, emps, st, i).length === 0) out.push({ d: dd.date, store: st, slot: sl });
-    }));
-  });
-  return out;
-}
-function emptySlotBanner() {
-  if (!S.data || !(S.data.days || []).length) return '';
-  const WDN = ['日','一','二','三','四','五','六'];
-  const list = findEmptySlots();
-  if (!list.length) return `<div style="background:#eafaf1;border:1px solid #9fd5bb;color:#14683f;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:15px;font-weight:600;">✓ 人力檢查：本月各店各時段皆有人在班</div>`;
-  const byDay = {};
-  list.forEach(x => { (byDay[x.d] = byDay[x.d] || []).push(x.store + x.slot); });
-  const items = Object.keys(byDay).map(Number).sort((a,b) => a-b).map(d => {
-    const wd = WDN[new Date(S.year, S.month - 1, d).getDay()];
-    return `<span style="display:inline-block;background:#fff;border:1px solid #f0a0a0;border-radius:8px;padding:3px 9px;margin:3px 4px 0 0;font-size:14px;"><b>${S.month}/${d}（${wd}）</b> ${byDay[d].join('、')}</span>`;
-  }).join('');
-  const open = !!S._emptyOpen;
-  return `<div style="background:#fff5f5;border:1.5px solid #f0a0a0;color:#aa2222;border-radius:10px;margin-bottom:12px;">
-    <div onclick="toggleEmptyBanner()" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 14px;cursor:pointer;font-size:15px;font-weight:800;">
-      <span>⚠ 人力檢查：共 ${list.length} 個時段沒有任何員工（${Object.keys(byDay).length} 天）</span>
-      <span style="font-size:14px;white-space:nowrap;">${open ? '▲ 收合' : '▼ 展開'}</span>
-    </div>
-    <div style="display:${open ? 'block' : 'none'};padding:0 14px 10px;">${items}</div>
-  </div>`;
-}
-function toggleEmptyBanner() {
-  S._emptyOpen = !S._emptyOpen;
-  const y = window.scrollY;
-  renderCur();
-  window.scrollTo(0, y);
-}
 
 function renderScheduleEdit() {
   const {year:y, month:m} = S;
@@ -2856,13 +2839,18 @@ function renderScheduleEdit() {
   }, 0);
 
   if (_mode === 'emp') {
-    return navHtml + emptySlotBanner() + `
+    return navHtml + `
     <div style="font-size:14px;color:var(--text3);margin:0 2px 8px;">✏️ 點選任一員工、任一天的格子即可修改（與「依店別排」為同一份班表）</div>
+    <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin:0 2px 10px;font-size:14px;color:var(--text2);">
+      <span style="font-weight:700;">合作診所門診：</span>
+      ${(window.CLINICS || []).map(c => '<span style="display:inline-flex;align-items:center;gap:5px;"><span style="font-size:12px;font-weight:700;color:#5f6b76;border:1px solid #c4cbd2;border-radius:4px;padding:0 4px;line-height:16px;">'+clinicAbbr(c)+'</span>'+c.name+'</span>').join('')}
+      <span style="color:var(--text3);">日期下方深色圓圈＝當天該時段有門診（圈下小字為診所簡稱）；班別旁「診」＝該店該時段有門診</span>
+    </div>
     <div style="border-radius:12px;border:1px solid #e0e4e9;box-shadow:0 2px 10px rgba(0,0,0,0.04);overflow:hidden;background:#fff;">
       <div id="emp-body-wrap" style="overflow:auto;max-height:calc(100dvh - 300px);">${buildEmpTable()}</div>
     </div>`;
   }
-  return navHtml + emptySlotBanner() +
+  return navHtml +
     renderClinicPanel(true) + `
     <div style="font-size:14px;color:var(--text3);margin:0 2px 8px;">✏️ 點擊任一格即可編輯該日排班</div>
     <div id="clear-btn-area" style="margin-bottom:10px;display:none;"></div>
@@ -3576,7 +3564,6 @@ function renderReport() {
 
   // ── Summary chips ──
   const chips = [
-    lowDays.length > 0  ? `<div class="sum-chip red">⚠ ${lowDays.length} 天人力不足</div>` : `<div class="sum-chip green">✓ 人力充足</div>`,
     underEmp.length > 0 ? `<div class="sum-chip yellow">📉 ${underEmp.length} 人出勤偏少</div>` : `<div class="sum-chip green">⚖ 出勤均衡</div>`,
     leaveData.filter(e=>e.rem<=3).length > 0
       ? `<div class="sum-chip red">🗓 ${leaveData.filter(e=>e.rem<=3).length} 人特休即將到期</div>` : '',
@@ -3589,15 +3576,6 @@ function renderReport() {
     </div>
 
     <div class="summary-chips">${chips}</div>
-
-    <!-- A: 人力不足 -->
-    <div class="rpt-section">
-      <div class="rpt-title">⚠ 人力不足日期
-        ${lowDays.length > 0 ? `<span style="font-size:11px;background:#ffe0e0;color:#cc3333;padding:2px 8px;border-radius:8px;">${lowDays.length} 天</span>` : `<span style="font-size:11px;background:#d0f5ee;color:#007a60;padding:2px 8px;border-radius:8px;">0 天</span>`}
-      </div>
-      <div class="rpt-sub">在班人數低於門檻（${MIN_DUTY} 人）的日期</div>
-      ${lowDayRows}
-    </div>
 
     <!-- B: 出勤偏少 -->
     <div class="rpt-section">
@@ -3935,18 +3913,6 @@ function selectSlot(slotIdx, val) {
   S.editNewShift = code;
   const saveBtn = document.getElementById('edit-save-btn');
   const warnEl = document.getElementById('edit-warn');
-  if (isOff(code)) {
-    const { empId, date } = S.editTarget;
-    const day = S.data?.days?.find(x => x.date === date);
-    const emps = S.data?.employees || [];
-    if (day) {
-      const afterCount = emps.filter(e => !isOff(e.id === empId ? code : (day.shifts[e.id]||'休'))).length;
-      if (afterCount < S.minDuty) {
-        document.getElementById('edit-warn-msg').textContent = `修改後在班人數僅剩 ${afterCount} 人，低於門檻 ${S.minDuty} 人。`;
-        warnEl.classList.remove('hidden'); saveBtn.disabled = true; return;
-      }
-    }
-  }
   warnEl.classList.add('hidden');
   saveBtn.disabled = false;
 }
@@ -4056,28 +4022,9 @@ function selectShift(el, code) {
   el.classList.add('sel');
   S.editNewShift = code;
 
-  // ── SAFEGUARD 2: 最低在班人數預檢 ──
   const warnEl = document.getElementById('edit-warn');
   const saveBtn = document.getElementById('edit-save-btn');
 
-  if (isOff(code)) {
-    const { empId, date } = S.editTarget;
-    const day = S.data?.days?.find(x => x.date === date);
-    const emps = S.data?.employees || [];
-    if (day) {
-      const afterCount = emps.filter(e => {
-        const s = e.id === empId ? code : (day.shifts[e.id] || '休');
-        return !isOff(s);
-      }).length;
-      if (afterCount < S.minDuty) {
-        document.getElementById('edit-warn-msg').textContent =
-          `此修改後當日在班人數僅剩 ${afterCount} 人，低於最低門檻 ${S.minDuty} 人，無法儲存。`;
-        warnEl.classList.remove('hidden');
-        saveBtn.disabled = true;
-        return;
-      }
-    }
-  }
   warnEl.classList.add('hidden');
   saveBtn.disabled = false;
 }
@@ -5148,6 +5095,8 @@ function clinicTheme(c) {
   if (sts.length > 1) return { color: c.color, bg: c.bg, border: c.border };
   return Object.values(STORES).find(x => x.name === sts[0]) || { color: c.color, bg: c.bg, border: c.border };
 }
+// 診所簡稱：眼科用「眼」，其餘取診所名稱第一個字
+function clinicAbbr(c) { return /眼科/.test(c.name) ? '眼' : c.name.charAt(0); }
 function clinicStoreLabel(c) { return clinicStores(c).join('、') + '店'; }
 // 取得診所某日某時段在班人員（對應藥局合併計算，人名不重複）
 function getClinicStaff(dayData, emps, clinic, slotIndex) {
@@ -6580,12 +6529,6 @@ function handle(e, isPost) {
         <input id="admin-pw-set" type="password" placeholder="留空不變"
           style="width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;box-sizing:border-box;">
       </div>
-    </div>
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:16px;">
-      <div style="font-size:12px;color:var(--text3);">最低出勤節數</div>
-      <button onclick="adjMinDuty(-1)" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;font-size:16px;">－</button>
-      <span id="mdc-display" style="font-size:16px;font-weight:700;min-width:24px;text-align:center;">2</span>
-      <button onclick="adjMinDuty(1)" style="padding:4px 10px;border:1px solid var(--border);border-radius:6px;background:#fff;cursor:pointer;font-size:16px;">＋</button>
     </div>
     <div style="display:flex;gap:8px;">
       <button onclick="saveApiSettings()" style="flex:1;padding:10px;border:none;border-radius:8px;background:var(--accent);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">儲存設定</button>
