@@ -1804,7 +1804,7 @@ async function loadData() {
       days: Array.from({length: _dim}, (_, i) => ({
         date: i+1,
         weekday: _wdMap[new Date(y, m-1, i+1).getDay()===0 ? 6 : new Date(y, m-1, i+1).getDay()-1],
-        shifts: Object.fromEntries(_emps.map(e=>[e.id,'休']))
+        shifts: Object.fromEntries(_emps.map(e=>[e.id,'']))
       }))
     };
     setSyncStatus('offline', `${y}年${m}月 — 空白班表，請開始排班`);
@@ -1892,7 +1892,30 @@ function updateClearBtn() {
   }
 }
 
+// 重新繪製時保留捲動位置（同一分頁、同月份、同模式）：避免儲存或同步後畫面跳回頂端
+var _scrollKeyLast = '';
 function renderCur() {
+  var key = S.curTab + '|' + S.year + '-' + S.month + '|' + (S.schedMode || '') + '|' + (S.weekOff || 0);
+  var keep = (key === _scrollKeyLast);
+  var wy = window.scrollY || document.documentElement.scrollTop || 0, wraps = {};
+  if (keep) {
+    ['emp-body-wrap', 'month-body-wrap'].forEach(function(id) {
+      var w = document.getElementById(id);
+      if (w) wraps[id] = [w.scrollLeft, w.scrollTop];
+    });
+  }
+  try { _renderCurInner(); } finally {
+    _scrollKeyLast = key;
+    if (keep) {
+      Object.keys(wraps).forEach(function(id) {
+        var w = document.getElementById(id);
+        if (w) { w.scrollLeft = wraps[id][0]; w.scrollTop = wraps[id][1]; }
+      });
+      window.scrollTo(0, wy);
+    }
+  }
+}
+function _renderCurInner() {
   const m = document.getElementById('main');
   if (!m) return;
   m.style.maxWidth = ({ leave: '1200px', annual: '1200px', history: '1200px' })[S.curTab] || 'none';   // 表單類頁面限制寬度，其餘使用整個畫面寬度
@@ -2005,7 +2028,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 // ══════════════════════════════════════════
 //  版本更新檢查（手機桌面捷徑無法下拉重整時使用）
 // ══════════════════════════════════════════
-const APP_VER = '2026-12-29-c';
+const APP_VER = '2026-12-29-e';
 var _updChecked = 0;
 function hardReload() {
   try { if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }); } catch (e) {}
@@ -2569,7 +2592,7 @@ function empCellClick(empId, d) {
   const e = (S.data?.employees || []).find(x => x.id === empId);
   const day = (S.data?.days || []).find(x => x.date === d);
   if (!e || !day) return;
-  openEdit(e.id, e.name, d, day.shifts[e.id] || '休');
+  openEdit(e.id, e.name, d, day.shifts[e.id] || '');   // 未排班傳空白，讓「選休」可視為一次有效的變更
 }
 function buildEmpTable() {
   const {year:y, month:m} = S;
@@ -4136,6 +4159,7 @@ function openMonthEdit(date, storeName, slotLabel, slotIdx) {
 
   const empRows = emps.map(emp => {
     const s = dd?(dd.shifts[emp.id]||'休'):'休';
+    const _rawS = dd?(dd.shifts[emp.id]||''):'';
     const p = parseSlots(s);
     const isHere = p && [p.s1,p.s2,p.s3][slotIdx]===storeName;
 
@@ -4157,7 +4181,7 @@ function openMonthEdit(date, storeName, slotLabel, slotIdx) {
         ${leaveType} ${slotsStr}</span>`;
     }
 
-    return `<div onclick="document.getElementById('mo-month-edit').style.display='none';openEdit('${emp.id}','${emp.name}',${date},'${s.replace(/'/g,"\'")}')"
+    return `<div onclick="document.getElementById('mo-month-edit').style.display='none';openEdit('${emp.id}','${emp.name}',${date},'${_rawS.replace(/'/g,"\'")}')"
       style="display:flex;align-items:center;justify-content:space-between;gap:8px;
         padding:10px 14px;border-radius:8px;cursor:pointer;margin-bottom:6px;
         background:${isHere?st.bg:leaveType?leaveBg:'transparent'};
@@ -4268,7 +4292,7 @@ async function doSave() {
   // ── SAFEGUARD 4: 寫入修改紀錄 ──
   const rec = {
     empId, empName, date, month: S.month, year: S.year,
-    from: current, to: nxt,
+    from: current || '未排班', to: nxt,
     time: new Date().toLocaleString('zh-TW', {month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}),
     operator: S.staffName || 'admin',
     operatorRole: S.role || 'admin',
