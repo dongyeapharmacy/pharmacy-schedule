@@ -2028,7 +2028,7 @@ document.addEventListener('visibilitychange', function() { if (!document.hidden)
 // ══════════════════════════════════════════
 //  版本更新檢查（手機桌面捷徑無法下拉重整時使用）
 // ══════════════════════════════════════════
-const APP_VER = '2026-12-30-a';
+const APP_VER = '2026-12-30-c';
 var _updChecked = 0;
 function hardReload() {
   try { if (window.caches && caches.keys) caches.keys().then(function(ks) { ks.forEach(function(k) { caches.delete(k); }); }); } catch (e) {}
@@ -2273,25 +2273,47 @@ function slotBadge(slot, size) {
   var c = SLOT_CLR[slot] || ['#eee', '#333'];
   return '<span style="display:inline-block;min-width:' + (size + 10) + 'px;padding:3px 0;color:' + c[1] + ';font-size:' + size + 'px;font-weight:900;line-height:1.2;">' + slot + '</span>';
 }
-// 跨月份的週：取得「非本週主要月份」那幾天的班表（例如 12/28～1/3 的 1 月部分）
+// 週班表資料來源：不動用全域的「目前月份」，各月份各自快取，已讀過的月份一律保留顯示
 S._xm = S._xm || {};
-function getDayAny(y, m, d) {
-  if (S.data && S.data.year === y && S.data.month === m) return (S.data.days || []).find(x => x.date === d) || null;
+function _snapOf(y, m) {
+  if (S.data && S.data.year === y && S.data.month === m && S.data.days) return S.data;
   const c = S._xm[y + '-' + m];
-  return (c && c.days) ? (c.days.find(x => x.date === d) || null) : null;
+  return (c && c.days) ? c : null;
 }
-function ensureOtherMonths(dts, mainY, mainM) {
+function getDayAny(y, m, d) {
+  const sn = _snapOf(y, m);
+  return sn ? ((sn.days || []).find(x => x.date === d) || null) : null;
+}
+function empsForMonth(y, m) {
+  const sn = _snapOf(y, m);
+  if (sn && sn.employees && sn.employees.length) return sn.employees;
+  return (S.data && S.data.employees && S.data.employees.length) ? S.data.employees : getCurrentEmps().filter(e => empActiveInMonth(e, y, m));
+}
+async function _weekLoadMonth(y, m) {
+  if (!viewsPublishedOnly()) {
+    // 管理者／排班者：以雲端最新草稿為準，其次本機快取，最後才用已發布版本
+    try { const d = await gasGet('getSchedule', { year: y, month: m }); if (d && d.days && d.days.length) return d; } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem('scheduleData_' + y + '_' + m) || 'null'); if (c && c.days) return c; } catch (e) {}
+  }
+  return _viewLoadMonth(y, m);
+}
+function ensureOtherMonths(dts) {
   const need = {};
-  dts.forEach(dt => { const y = dt.getFullYear(), m = dt.getMonth() + 1; if (!(y === mainY && m === mainM)) need[y + '-' + m] = [y, m]; });
+  dts.forEach(dt => { const y = dt.getFullYear(), m = dt.getMonth() + 1; need[y + '-' + m] = [y, m]; });
   Object.keys(need).forEach(k => {
+    const y = need[k][0], m = need[k][1];
+    if (S.data && S.data.year === y && S.data.month === m && S.data.days) return;   // 目前已載入的月份直接使用
     const cached = S._xm[k];
-    if (cached && Date.now() - cached.t < 30000) return;
     if (cached && cached.loading) return;
+    if (cached && cached.days && Date.now() - cached.t < 30000) return;
     S._xm[k] = Object.assign({ days: null, t: 0 }, cached || {}, { loading: true });
-    _viewLoadMonth(need[k][0], need[k][1]).then(function(d) {
-      S._xm[k] = { days: d && d.days ? cleanData(d.days) : null, t: Date.now(), loading: false };
-      if (S.curTab === 'week') renderCur();
-    }).catch(function() { S._xm[k] = { days: null, t: Date.now(), loading: false }; });
+    _weekLoadMonth(y, m).then(function(d) {
+      const old = S._xm[k] || {};
+      // 讀取失敗或空白時，保留原本已顯示的資料，不讓日期消失
+      const days = d && d.days && d.days.length ? cleanData(d.days) : (old.days || null);
+      S._xm[k] = { days: days, employees: (d && d.employees) || old.employees, t: Date.now(), loading: false };
+      if (S.curTab === 'week' || S.curTab === 'today') renderCur();
+    }).catch(function() { const old = S._xm[k] || {}; S._xm[k] = { days: old.days || null, employees: old.employees, t: Date.now(), loading: false }; });
   });
 }
 function renderWeek() {
@@ -2307,17 +2329,9 @@ function renderWeek() {
   const weekMainMonth = days7[3].getMonth() + 1;
   const weekMainYear  = days7[3].getFullYear();
 
-  if (!S.data || S.data.year !== weekMainYear || S.data.month !== weekMainMonth) {
-    S.year = weekMainYear; S.month = weekMainMonth;
-    if (S.apiUrl && !S.isDemo) {
-      loadData().then(() => { if (S.curTab==='week') renderCur(); });
-    } else { loadDemo(); }
-    if (!S.data || S.data.year !== weekMainYear || S.data.month !== weekMainMonth) return;
-  }
-
-  ensureOtherMonths(days7, weekMainYear, weekMainMonth);
-  const emps = S.data?.employees || [];
-  const days = S.data?.days || [];
+  ensureOtherMonths(days7);
+  const emps = empsForMonth(weekMainYear, weekMainMonth);
+  const days = (_snapOf(weekMainYear, weekMainMonth) || {}).days || [];
   const roc  = weekMainYear - 1911;
   const WD   = ['日','一','二','三','四','五','六'];
   const STORES_LIST = Object.values(STORES); // A=河南, B=逢甲, E=大雅
@@ -2346,7 +2360,7 @@ function renderWeek() {
       const cells = days7.map(d => {
         const dayData = getDayAny(d.getFullYear(), d.getMonth()+1, d.getDate());
         const isTd = isToday(d);
-        const people = dayData ? emps.filter(emp => {
+        const people = dayData ? empsForMonth(d.getFullYear(), d.getMonth()+1).filter(emp => {
           const s = dayData.shifts[emp.id] || '休';
           if (isOff(s)) return false;
           const p = parseSlots(s);
@@ -2427,7 +2441,8 @@ function setWeekStore(n) {
 // 月班表（單一店別）：一天一列，欄位為 早／午／晚
 function buildMonthCompact(store, dts) {
   const {year:y0, month:m0} = S;
-  const emps = (S.data?.employees || []).slice().sort((a,b)=>a.id.localeCompare(b.id, undefined, {numeric:true}));
+  const _sortE = arr => (arr || []).slice().sort((a,b)=>a.id.localeCompare(b.id, undefined, {numeric:true}));
+  const emps0 = _sortE(S.data?.employees || []);
   const days = S.data?.days || [];
   const dim = new Date(y0, m0, 0).getDate();
   if (!dts) { dts = []; for (let i = 1; i <= dim; i++) dts.push(new Date(y0, m0 - 1, i)); }
@@ -2453,7 +2468,7 @@ function buildMonthCompact(store, dts) {
       + '<div style="font-size:13px;color:' + dc + ';">' + WDN[wd] + '</div>'
       + '</td>';
     for (let sli = 0; sli < 3; sli++) {
-      const people = dd ? emps.filter(e => {
+      const people = dd ? (dts && dts.length === 7 ? _sortE(empsForMonth(y, m)) : emps0).filter(e => {
         const sc = dd.shifts[e.id] || '休';
         if (isOff(sc)) return false;
         const p = parseSlots(sc);
